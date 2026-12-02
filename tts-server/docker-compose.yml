@@ -4,6 +4,10 @@ services:
   tts:
     image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
     container_name: thomy-tts
+    # Sin límite, Kokoro usa todos los núcleos en cada frase y deja la PC sin aire para el emulador
+    cpus: "4"
+    environment:
+      OMP_NUM_THREADS: "4"
     ports:
       - "8880:8880"
     restart: unless-stopped
@@ -11,7 +15,9 @@ services:
   stt:
     image: onerahmet/openai-whisper-asr-webservice:latest
     container_name: thomy-stt
+    cpus: "3"
     environment:
+      OMP_NUM_THREADS: "3"
       ASR_ENGINE: faster_whisper
       ASR_MODEL: small
       ASR_QUANTIZATION: int8

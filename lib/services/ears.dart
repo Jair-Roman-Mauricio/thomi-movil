@@ -340,7 +340,7 @@ class Ears {
       var busy = false;
       var ended = false;
       final live = whisper
-          ? Timer.periodic(const Duration(milliseconds: 1400), (_) async {
+          ? Timer.periodic(const Duration(milliseconds: 2000), (_) async {
               final pcm = mic.partialCapture;
               if (busy || ended || pcm == null || pcm.length < 16000) return;
               busy = true;
