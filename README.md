@@ -54,8 +54,8 @@ Probado en macOS 15/26 con Apple Silicon.
 
 ```bash
 cd ~/Documents
-git clone https://github.com/Jair-Roman-Mauricio/thomi.git
-cd thomi
+git clone https://github.com/Jair-Roman-Mauricio/thomi-movil.git
+cd thomi-movil
 flutter pub get
 ```
 
@@ -150,8 +150,8 @@ Para Windows 10 (21H2 o superior) y Windows 11, de 64 bits. Los comandos son par
 
 ```powershell
 cd $HOME\Documents
-git clone https://github.com/Jair-Roman-Mauricio/thomi.git
-cd thomi
+git clone https://github.com/Jair-Roman-Mauricio/thomi-movil.git
+cd thomi-movil
 flutter pub get
 ```
 
@@ -207,7 +207,7 @@ flutter build windows --release --dart-define-from-file=env.json
    & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd <nombre> -allow-host-audio
    ```
    Además, en **Configuración → Privacidad y seguridad → Micrófono**, deja activadas las aplicaciones de escritorio.
-4. Con el emulador encendido, en otra ventana de PowerShell dentro de la carpeta `thomi`:
+4. Con el emulador encendido, en otra ventana de PowerShell dentro de la carpeta `thomi-movil`:
    ```powershell
    flutter devices                                     # debe aparecer emulator-5554
    flutter run -d emulator-5554 --dart-define-from-file=env.json
