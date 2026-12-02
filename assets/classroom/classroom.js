@@ -7,7 +7,10 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 
 const ACCENT = new THREE.Color('#1f6bff');
 const MODEL_URL = 'models/jaime_farfan.glb';
-const WALK_SPEED = 0.95; // m/s, coincide con la zancada del clip "walk"
+// El pie apoyado del clip "walk" retrocede 0,40 m/s a velocidad normal: el cuerpo avanza lo mismo
+// que retrocede el pie (× timeScale), así no patina.
+const STRIDE_SPEED = 0.40;
+const WALK_SPEED = 0.6;
 const LOOP_CLIPS = ['idle', 'talk_a', 'talk_b', 'walk', 'listen', 'think', 'point_R', 'point_L'];
 
 // ------------------------------------------------------------------ puente con Flutter
@@ -217,7 +220,10 @@ class Profesor {
         o.material = hologramMaterial(o.material.map);
         o.frustumCulled = false;
       }
-      if (o.isBone) this.bones[o.name] = o;
+      if (o.isBone) {
+        this.bones[o.name] = o;
+        o.userData.rest = o.quaternion.clone();
+      }
     });
     this.base = projectorBase();
     this.root.add(this.base);
@@ -317,8 +323,10 @@ class Profesor {
   releaseAim() {
     if (!this.aim.side) return;
     this.aim.wTarget = 0;
-    this.facingTarget = 0;
     this.aim.releasing = true;
+    // Si ya va caminando, no tocar hacia dónde mira ni su animación: seguiría avanzando de costado
+    if (this.walk) return;
+    this.facingTarget = 0;
     this._playStateClip();
   }
 
@@ -332,7 +340,16 @@ class Profesor {
     if (this.walk) {
       const p = this.root.position;
       const dir = Math.sign(this.walk.x - p.x);
-      p.x += dir * WALK_SPEED * dt * Math.min(1, Math.abs(this.facing) / 1.2 + 0.15);
+      // Primero gira hacia donde va; solo avanza cuando ya está de cara a esa dirección
+      // (si avanzara mientras gira, los pies patinarían de costado)
+      let off = this.facingTarget - this.facing;
+      while (off > Math.PI) off -= Math.PI * 2;
+      while (off < -Math.PI) off += Math.PI * 2;
+      const aligned = THREE.MathUtils.clamp(1 - Math.abs(off) / 0.7, 0, 1);
+      // Arranca y frena suave en el último medio metro
+      const ease = Math.min(1, 0.35 + Math.abs(this.walk.x - p.x) / 0.5);
+      p.x += dir * WALK_SPEED * dt * aligned * ease;
+      this.actions.walk.timeScale = (WALK_SPEED / STRIDE_SPEED) * Math.max(0.4, aligned * ease);
       if (Math.sign(this.walk.x - p.x) !== dir) {
         p.x = this.walk.x;
         const done = this.walk.done;
@@ -355,8 +372,13 @@ class Profesor {
     this.aim.w = damp(this.aim.w, this.aim.wTarget, 7, dt);
     if (this.aim.side && this.aim.w > 0.01) {
       const s = this.aim.side;
-      aimBone(this.bones[`upperarm_${s}`], this.bones[`forearm_${s}`], this.aim.target, this.aim.w);
-      aimBone(this.bones[`forearm_${s}`], this.bones[`hand_${s}`], this.aim.target, this.aim.w);
+      const b = (n) => this.bones[`${n}_${s}`];
+      aimBone(b('upperarm'), b('forearm'), this.aim.target, this.aim.w);
+      aimBone(b('forearm'), b('hand'), this.aim.target, this.aim.w);
+      // Muñeca recta: la mano sigue la línea del antebrazo (sin esto cae doblada)
+      aimBone(b('hand'), b('middle_01'), this.aim.target, this.aim.w * 0.92, 0.9);
+      aimBone(b('index_01'), b('index_02'), this.aim.target, this.aim.w);
+      aimBone(b('index_02'), b('index_03'), this.aim.target, this.aim.w);
     } else if (this.aim.releasing && this.aim.w <= 0.01) {
       this.aim.side = null;
       this.aim.releasing = false;
@@ -364,7 +386,12 @@ class Profesor {
 
     // Mirada: la cabeza busca al estudiante (cámara) o lo que se señala
     const now = performance.now();
-    const lookTarget = now < this.look.glanceUntil || this.aim.side ? this.look.target : this.studentEyes.set(camera.position.x, camera.position.y + 0.3, camera.position.z);
+    let lookTarget = now < this.look.glanceUntil || this.aim.side ? this.look.target : this.studentEyes.set(camera.position.x, camera.position.y + 0.3, camera.position.z);
+    // Al caminar mira hacia donde va, apenas girado hacia el estudiante
+    if (this.walk) {
+      const p = this.root.position;
+      lookTarget = this.studentEyes.set(p.x + Math.sign(this.walk.x - p.x) * 3, 1.55, p.z + 1.2);
+    }
     const head = this.bones.head;
     const headPos = head.getWorldPosition(new THREE.Vector3());
     const cur = this.headFwd.clone().applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion()));
@@ -598,6 +625,8 @@ const ops = {
       : to === 'center' ? stageX(r.left + r.width * 0.5)
       : to === 'right' ? homeX()
       : elementFor(to) ? standBeside(elementFor(to)) : homeX();
+    clearTimeout(pointTimer);
+    clearPointer();
     profesor.walkTo(x);
   },
   gesture({ name }) { profesor && profesor.gesture(name); },
@@ -615,6 +644,7 @@ const ops = {
 
 const early = [];
 window.classroom = {
+  get profesor() { return profesor; }, // depuración
   cmd(c) {
     if (!profesor && c.op !== 'deck') { early.push(c); return; }
     try { (ops[c.op] || (() => bridge.send('error', { message: `op desconocida: ${c.op}` })))(c); }

@@ -596,7 +596,9 @@ SW = 20  # grados de zancada
 
 
 def walk_pose(phase):
-    s = math.sin(phase * 2 * math.pi)
+    # Rotación +X lleva el pie hacia atrás (el frente es -Y): con s = -sin la pierna en vuelo avanza
+    # y la de apoyo retrocede, como en una caminata real (con +sin el ciclo era un moonwalk).
+    s = -math.sin(phase * 2 * math.pi)
     c = math.cos(phase * 2 * math.pi)
     lift_R = max(0.0, -c)  # pierna en vuelo -> rodilla flexionada
     lift_L = max(0.0, c)

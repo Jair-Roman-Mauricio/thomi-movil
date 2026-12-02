@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:record/record.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
@@ -32,6 +34,14 @@ class VoiceActivityDetector {
   int openFrames = 10;
   int closeFrames = 45;
 
+  /// Mientras el profesor habla, su voz que regresa por el parlante es "ruido": el piso la sigue
+  /// aunque haya voz, y solo una voz claramente más fuerte (el estudiante, cerca del micrófono) abre turno.
+  bool echoMode = false;
+
+  /// Un turno no dura más de ~20 s: si el piso quedó desfasado, se reinicia en vez de trabarse.
+  int maxSpeechFrames = 1000;
+  int _speechFrames = 0;
+
   /// Devuelve +1 al empezar a hablar, -1 al terminar, 0 si no cambia.
   int process(Int16List frame) {
     var sum = 0.0;
@@ -42,8 +52,8 @@ class VoiceActivityDetector {
     levelDb = 20 * math.log(math.max(rms, 1e-6)) / math.ln10;
     final isVoice = levelDb > _floorDb + marginDb && levelDb > -52;
     // El piso sigue al ruido: rápido hacia abajo, lento hacia arriba, congelado mientras hay voz.
-    if (!speaking) {
-      final a = levelDb < _floorDb ? 0.2 : 0.015;
+    if (!speaking || echoMode) {
+      final a = levelDb < _floorDb ? 0.2 : (echoMode ? 0.05 : 0.015);
       _floorDb = (_floorDb + (levelDb - _floorDb) * a).clamp(-80.0, -25.0);
     }
     if (isVoice) {
@@ -55,9 +65,10 @@ class VoiceActivityDetector {
     }
     if (!speaking && _above >= openFrames) {
       speaking = true;
+      _speechFrames = 0;
       return 1;
     }
-    if (speaking && _below >= closeFrames) {
+    if (speaking && (_below >= closeFrames || ++_speechFrames > maxSpeechFrames)) {
       speaking = false;
       _above = 0;
       return -1;
@@ -81,6 +92,7 @@ class MicMonitor {
   final _preroll = <Uint8List>[];
   BytesBuilder? _capture;
   Uint8List? lastUtterance;
+  int _frames = 0;
 
   Stream<EarEvent> get events => _events.stream;
   Stream<double> get levels => _levels.stream;
@@ -97,6 +109,8 @@ class MicMonitor {
       echoCancel: true,
       autoGain: true,
       streamBufferSize: 640, // 20 ms
+      // Sin esto Android pausa la grabación cuando el profesor empieza a hablar (pierde el foco de audio)
+      audioInterruption: AudioInterruptionMode.none,
       androidConfig: AndroidRecordConfig(audioSource: AndroidAudioSource.voiceCommunication, speakerphone: true),
       iosConfig: IosRecordConfig(categoryOptions: [
         IosAudioCategoryOption.defaultToSpeaker,
@@ -121,6 +135,9 @@ class MicMonitor {
   void _onFrame(Uint8List frame) {
     final change = vad.process(frame.buffer.asInt16List(frame.offsetInBytes, frame.lengthInBytes ~/ 2));
     _levels.add(vad.levelDb);
+    if (kDebugMode && ++_frames % 50 == 0) {
+      debugPrint('[oído] nivel ${vad.levelDb.toStringAsFixed(1)} dB · piso ${vad.floorDb.toStringAsFixed(1)} dB · voz ${vad.speaking}');
+    }
     // 400 ms de pre-roll para no cortar el inicio de la primera palabra
     _preroll.add(frame);
     if (_preroll.length > 20) _preroll.removeAt(0);
@@ -195,6 +212,39 @@ class ScribeTranscriber {
   }
 }
 
+/// Transcriptor local: Whisper en el contenedor Docker de la demo (ver tts-server/).
+class WhisperTranscriber {
+  static Future<bool> probe() async {
+    try {
+      final r = await http.get(Uri.parse('${Env.sttUrl}/docs')).timeout(const Duration(seconds: 3));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String?> transcribe(Uint8List pcm) async {
+    final uri = Uri.parse('${Env.sttUrl}/asr').replace(queryParameters: {
+      'task': 'transcribe',
+      'language': 'es',
+      'output': 'json',
+      'vad_filter': 'true',
+      // Vocabulario de la clase: ayuda a que "clave primaria" no salga como "clave prima ría"
+      'initial_prompt': 'Clase de bases de datos con el profesor Jaime Farfán: SQL, clave primaria, clave foránea, tabla, nube.',
+    });
+    final req = http.MultipartRequest('POST', uri)
+      ..files.add(http.MultipartFile.fromBytes('audio_file', ScribeTranscriber._wav(pcm), filename: 'pregunta.wav'));
+    try {
+      final res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 30)));
+      if (res.statusCode != 200) return null;
+      final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      return (body['text'] as String? ?? '').trim();
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 /// Reconocimiento de voz del sistema (Apple / Google): funciona sin claves y filtra ruido por sí mismo.
 class DeviceTranscriber {
   final _stt = SpeechToText();
@@ -255,21 +305,28 @@ class Ears {
   final mic = MicMonitor();
   final device = DeviceTranscriber();
   bool scribe = false;
+  bool whisper = false;
+
+  /// Quién transcribe, para mostrarlo en la interfaz.
+  String get label => scribe ? 'ElevenLabs Scribe' : whisper ? 'Whisper (Docker)' : 'Reconocimiento del dispositivo';
 
   bool get supportsDeviceStt => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
   Future<void> init() async {
     scribe = await ScribeTranscriber.probe();
+    if (!scribe) whisper = await WhisperTranscriber.probe();
   }
 
   /// Escucha una pregunta completa del estudiante.
-  /// Con Scribe: el micrófono filtrado + VAD capturan el turno y Scribe lo transcribe.
-  /// Sin Scribe: se libera el micrófono y se usa el reconocedor del sistema.
+  /// Con Scribe o Whisper: el micrófono filtrado + VAD capturan el turno y el servicio lo transcribe.
+  /// Si no hay ninguno: se libera el micrófono y se usa el reconocedor del sistema.
   Future<String> hear({required void Function(String) onPartial}) async {
-    if (scribe) {
-      await mic.start();
+    if (scribe || whisper) {
+      if (!await mic.start()) return '';
       mic.vad
+        ..echoMode = false
         ..marginDb = 10
+        ..openFrames = 10
         ..closeFrames = 45;
       final started = mic.vad.speaking
           ? Future.value(EarEvent.speechStart)
@@ -278,8 +335,10 @@ class Ears {
       onPartial('…');
       await mic.events.firstWhere((e) => e == EarEvent.speechEnd).timeout(const Duration(seconds: 40), onTimeout: () => EarEvent.speechEnd);
       final pcm = mic.lastUtterance;
-      if (pcm == null || pcm.length < 16000) return '';
-      final text = await ScribeTranscriber.transcribe(pcm) ?? '';
+      // Menos de ~0,4 s es un golpe o un carraspeo, no una pregunta
+      if (pcm == null || pcm.length < 12800) return '';
+      onPartial('Transcribiendo…');
+      final text = (scribe ? await ScribeTranscriber.transcribe(pcm) : await WhisperTranscriber.transcribe(pcm)) ?? '';
       onPartial(text);
       return text;
     }

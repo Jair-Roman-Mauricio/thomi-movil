@@ -10,14 +10,28 @@ Demo: **Jaime Farfán** (bases de datos, arquitectura y nube), clase "Del modelo
 - Docker (servidor de voz de la demo)
 - Android SDK con un emulador, o Xcode para iOS/macOS
 
-## 1. Servidor de voz (Docker)
+## 1. Servidores de voz y oído (Docker)
 
 ```bash
 docker compose -f tts-server/docker-compose.yml up -d
-curl http://127.0.0.1:8880/health   # {"status":"healthy"}
+curl http://127.0.0.1:8880/health   # voz (Kokoro)
+curl -o /dev/null -w "%{http_code}\n" http://127.0.0.1:9000/docs   # oído (Whisper): 200
 ```
 
-Es Kokoro TTS en CPU, con voz masculina en español (`em_alex`) y marcas de tiempo por palabra para mover la boca. El emulador de Android llega al contenedor en `http://10.0.2.2:8880`; macOS e iOS Simulator en `http://127.0.0.1:8880`. Para un teléfono físico, pon la IP de tu PC en `KOKORO_URL`.
+- `thomy-tts` (puerto 8880): la voz del profesor.
+- `thomy-stt` (puerto 9000): Whisper `small`, transcribe lo que dice el estudiante. La primera vez descarga el modelo (~500 MB).
+
+Es Kokoro TTS en CPU, con voz masculina en español (`em_alex`) y marcas de tiempo por palabra para mover la boca. El emulador de Android llega al contenedor en `http://10.0.2.2:8880`; macOS e iOS Simulator en `http://127.0.0.1:8880`. Para un teléfono físico, pon la IP de tu PC en `KOKORO_URL` y `STT_URL`.
+
+### Micrófono en el emulador de Android
+
+El emulador usa el micrófono de la Mac solo si se lo activas:
+
+1. Inicia el emulador con `-allow-host-audio`, o en los controles extendidos (⋯) → **Microphone** activa *Virtual microphone uses host audio input*. Esa opción se apaga cada vez que se reinicia el emulador.
+2. En macOS, **Ajustes → Privacidad y seguridad → Micrófono**, permite el acceso a la app desde la que lanzaste el emulador (Terminal o Android Studio).
+3. Si después de un rato el micrófono deja de captar (en el registro aparece `inserting … us of silence`), apaga y vuelve a encender esa opción o reinicia el emulador. Es una falla del audio del emulador, no ocurre en un teléfono real.
+
+En el emulador no hay cancelación de eco: usa audífonos para que el micrófono no capte la voz del profesor por los parlantes.
 
 ## 2. Claves
 

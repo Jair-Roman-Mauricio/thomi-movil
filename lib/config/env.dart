@@ -18,6 +18,13 @@ abstract final class Env {
     return Platform.isAndroid ? 'http://10.0.2.2:8880' : 'http://127.0.0.1:8880';
   }
 
+  /// Whisper (contenedor Docker `thomy-stt`): transcribe lo que dice el estudiante.
+  static const _sttUrl = String.fromEnvironment('STT_URL');
+  static String get sttUrl {
+    if (_sttUrl.isNotEmpty) return _sttUrl;
+    return Platform.isAndroid ? 'http://10.0.2.2:9000' : 'http://127.0.0.1:9000';
+  }
+
   static bool get hasDeepseek => deepseekKey.isNotEmpty;
   static bool get hasElevenLabs => elevenLabsKey.isNotEmpty;
 }

@@ -54,6 +54,7 @@ class LessonDirector {
       notice.value = 'No encontré el servidor de voz; uso la voz del dispositivo. Inicia el contenedor con docker compose up.';
     }
     await ears.init();
+    voiceLabel.value = '${voice.label} · oído: ${ears.label}';
     _bargeSub = ears.mic.events.listen((e) {
       if (e == EarEvent.speechStart && state.value == ClassState.talking && handsFree.value) interrupt();
     });
@@ -162,8 +163,10 @@ class LessonDirector {
     state.value = ClassState.listening;
     heard.value = '';
     send({'op': 'state', 'value': 'listening'});
-    final text = await ears.hear(onPartial: (t) => heard.value = t);
+    final echoOf = _spoken.toString();
+    var text = await ears.hear(onPartial: (t) => heard.value = t);
     if (gen != _gen || _disposed) return;
+    if (_isNoise(text) || (interrupted && _isEcho(text, echoOf))) text = '';
     if (text.trim().isEmpty) {
       heard.value = '';
       // Ruido o silencio: si fue una interrupción falsa, sigue; si esperaba respuesta, la da él.
@@ -237,6 +240,7 @@ class LessonDirector {
 
     if (handsFree.value) await ears.mic.start();
     ears.mic.vad
+      ..echoMode = true
       ..marginDb = 16
       ..openFrames = 12;
 
@@ -310,6 +314,27 @@ class LessonDirector {
       _history.removeAt(0);
     }
   }
+
+  /// Frases que Whisper "escucha" cuando solo hay ruido o silencio.
+  static final _hallucination = RegExp(
+    r'amara\.org|subt[ií]tulos|gracias por ver|suscr[ií]bete|^\W*(gracias|m[uú]sica|aplausos)?\W*$',
+    caseSensitive: false,
+  );
+
+  static bool _isNoise(String t) => _hallucination.hasMatch(t.trim());
+
+  /// El micrófono captó la voz del propio profesor por el parlante: casi todas sus palabras
+  /// ya las dijo él hace un momento.
+  static bool _isEcho(String heard, String spoken) {
+    final words = _words(heard);
+    if (words.isEmpty) return false;
+    final said = _words(_tail(spoken, 500)).toSet();
+    final hits = words.where(said.contains).length;
+    return words.length >= 2 && hits / words.length >= 0.7;
+  }
+
+  static List<String> _words(String t) =>
+      t.toLowerCase().split(RegExp(r'[^a-záéíóúñü0-9]+')).where((w) => w.length > 2).toList();
 
   // ------------------------------------------------------------------ prompts
 

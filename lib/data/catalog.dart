@@ -91,9 +91,9 @@ const jaimeFarfan = AiProfessor(
   id: 'jaime-farfan',
   name: 'Jaime Farfán',
   areas: 'Bases de datos · Arquitectura · Nube',
-  bio: 'Explica con ejemplos de la vida real, se ríe de sus propios chistes y se pone serio cuando el tema lo pide. '
-      'Si no entiendes algo, lo vuelve a explicar de otra forma.',
-  traits: ['Alegre', 'Bromista', 'Paciente', 'Directo cuando importa'],
+  bio: 'Especialista en diseño y administración de bases de datos relacionales y NoSQL, arquitectura de software '
+      'y migración de sistemas a la nube: modelado, SQL, rendimiento, alta disponibilidad y réplicas.',
+  traits: ['Modelado entidad-relación', 'SQL y optimización', 'PostgreSQL y MySQL', 'NoSQL', 'Arquitectura de software', 'AWS y Azure', 'Alta disponibilidad'],
   portrait: 'assets/images/jaime_portrait.png',
   lessons: [
     LessonRef(asset: 'assets/lessons/bd_nube.json', title: 'Del modelo relacional a la nube', duration: '25 min', slides: 7),
