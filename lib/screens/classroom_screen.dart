@@ -245,7 +245,7 @@ class _Captions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([director.caption, director.heard, director.state]),
+        animation: Listenable.merge([director.caption, director.heard, director.state, director.pressing]),
         builder: (context, _) {
           final listening = director.state.value == ClassState.listening || director.state.value == ClassState.thinking;
           final text = listening ? director.heard.value : director.caption.value;
@@ -264,7 +264,7 @@ class _Captions extends StatelessWidget {
                     Text(listening ? 'Tú' : 'Jaime Farfán', style: T.cuerpo(12, weight: FontWeight.w600, color: listening ? T.ok : T.acento)),
                     const SizedBox(height: 2),
                     Text(
-                      text.isEmpty ? 'Te escucho…' : text,
+                      text.isEmpty ? (director.pressing.value ? 'Te escucho…' : 'Mantén presionado el micrófono para responder') : text,
                       style: T.cuerpo(15.5, weight: FontWeight.w500, height: 1.35, color: text.isEmpty ? T.texto3 : T.texto),
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
@@ -285,10 +285,9 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([director.state, director.micLevel]),
+        animation: Listenable.merge([director.state, director.micLevel, director.pressing]),
         builder: (context, _) {
           final s = director.state.value;
-          final listening = s == ClassState.listening;
           final paused = s == ClassState.paused;
           return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
             _MicMeter(level: director.micLevel.value),
@@ -301,20 +300,20 @@ class _Controls extends StatelessWidget {
               onTap: paused ? director.resume : director.pause,
             ),
             const SizedBox(width: 12),
-            _HandButton(listening: listening, level: director.micLevel.value, onTap: director.interrupt),
+            _TalkButton(pressing: director.pressing.value, level: director.micLevel.value, onDown: director.pressTalk, onUp: director.releaseTalk),
           ]);
         },
       );
 }
 
-/// El micrófono está abierto toda la clase: tres barras muestran lo que oye en vivo.
+/// Tres barras muestran en vivo lo que oye el micrófono.
 class _MicMeter extends StatelessWidget {
   const _MicMeter({required this.level});
   final double level;
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: 'Micrófono activo: habla cuando quieras para preguntar',
+        message: 'Nivel del micrófono',
         child: Glass(
           padding: const EdgeInsets.fromLTRB(11, 11, 13, 11),
           radius: 99,
@@ -334,38 +333,47 @@ class _MicMeter extends StatelessWidget {
       );
 }
 
-/// "Levantar la mano": el profesor se detiene y te escucha.
-class _HandButton extends StatelessWidget {
-  const _HandButton({required this.listening, required this.level, required this.onTap});
-  final bool listening;
+/// Mantener presionado para hablar: el profesor se calla y te escucha; al soltar, responde.
+class _TalkButton extends StatelessWidget {
+  const _TalkButton({required this.pressing, required this.level, required this.onDown, required this.onUp});
+  final bool pressing;
   final double level;
-  final VoidCallback onTap;
+  final VoidCallback onDown;
+  final VoidCallback onUp;
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: listening ? 'Te está escuchando' : 'Levantar la mano y preguntar',
-        child: GestureDetector(
-          onTap: () {
+        message: 'Mantén presionado para hablar',
+        // Listener (no GestureDetector): reacciona al tocar, sin esperar a distinguir un toque de un arrastre
+        child: Listener(
+          onPointerDown: (_) {
             HapticFeedback.mediumImpact();
-            onTap();
+            onDown();
           },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: listening ? T.acento : T.tinta,
-              boxShadow: [
-                BoxShadow(
-                  color: T.acento.withValues(alpha: listening ? 0.35 + level * 0.4 : 0.3),
-                  blurRadius: listening ? 18 + level * 26 : 20,
-                  spreadRadius: listening ? level * 8 : -4,
-                  offset: const Offset(0, 6),
-                ),
-              ],
+          onPointerUp: (_) => onUp(),
+          onPointerCancel: (_) => onUp(),
+          child: AnimatedScale(
+            scale: pressing ? 1.12 : 1,
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOut,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: pressing ? T.acento : T.tinta,
+                boxShadow: [
+                  BoxShadow(
+                    color: T.acento.withValues(alpha: pressing ? 0.35 + level * 0.4 : 0.3),
+                    blurRadius: pressing ? 18 + level * 26 : 20,
+                    spreadRadius: pressing ? level * 8 : -4,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: const Icon(PhosphorIconsFill.microphone, color: Colors.white, size: 27),
             ),
-            child: Icon(listening ? PhosphorIconsFill.microphone : PhosphorIconsFill.handPalm, color: Colors.white, size: 27),
           ),
         ),
       );
@@ -415,7 +423,7 @@ class _StartGate extends StatelessWidget {
                       Text(director.lesson.title, style: T.titulo(22, weight: FontWeight.w700), textAlign: TextAlign.center),
                       const SizedBox(height: 8),
                       Text(
-                        'El micrófono queda activo durante toda la clase: habla cuando quieras y el profesor te escuchará. Si hay mucho ruido, escribe tu pregunta.',
+                        'Para preguntar, mantén presionado el botón del micrófono mientras hablas y suéltalo al terminar. También puedes escribir tu pregunta.',
                         style: T.cuerpo(14, color: T.texto2),
                         textAlign: TextAlign.center,
                       ),

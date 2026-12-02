@@ -40,13 +40,16 @@ class LessonDirector {
   BrainCall? _call;
   final _history = <Map<String, String>>[];
   final _spoken = StringBuffer();
-  StreamSubscription? _bargeSub;
   StreamSubscription? _levelSub;
-  Timer? _echoWatch;
-  bool _checkingEcho = false;
 
-  /// Lo que el profesor dijo en los últimos segundos (lo que puede estar volviendo por el parlante).
-  final _recentSaid = <String>[];
+  /// El estudiante mantiene presionado el botón de hablar.
+  final pressing = ValueNotifier(false);
+  int _pressGen = 0;
+  ClassState _beforePress = ClassState.ready;
+  Timer? _livePartial;
+
+  /// Espera a que el estudiante responda una pregunta del profesor (si no, él continúa).
+  Timer? _waitTimer;
   bool _disposed = false;
   bool _started = false;
 
@@ -63,20 +66,11 @@ class LessonDirector {
     }
     await ears.init();
     voiceLabel.value = '${voice.label} · oído: ${ears.label}';
-    // El micrófono queda abierto toda la clase: el estudiante puede hablar en cualquier momento
-    // (mientras el profesor explica, piensa, está en pausa o al terminar) y el profesor cede la palabra.
+    // El estudiante habla manteniendo presionado el botón (pressTalk / releaseTalk). El micrófono se
+    // abre desde el inicio para que la grabación empiece sin demora y el medidor muestre el nivel.
     if (!await ears.mic.start()) {
       notice.value = 'No tengo permiso para usar el micrófono. Actívalo en los ajustes del dispositivo.';
     }
-    // Si el profesor está callado, cualquier voz es del estudiante: se le cede la palabra al instante.
-    // Mientras habla, el parlante devuelve su propia voz al micrófono: ahí no basta con detectar sonido,
-    // hay que comprobar que lo que se oye NO es lo que él mismo está diciendo (ver _checkBargeIn).
-    _bargeSub = ears.mic.events.listen((e) {
-      if (e != EarEvent.speechStart || !_started) return;
-      if (const {ClassState.thinking, ClassState.paused, ClassState.finished}.contains(state.value)) interrupt();
-      if (state.value == ClassState.talking && !ears.canTranscribe) interrupt();
-    });
-    _echoWatch = Timer.periodic(const Duration(milliseconds: 1300), (_) => _checkBargeIn());
     _ack = voice.prepare(_ackText)..ignore();
     _levelSub = ears.mic.levels.listen((db) => micLevel.value = ((db + 60) / 50).clamp(0.0, 1.0));
     state.value = ClassState.ready;
@@ -90,32 +84,81 @@ class LessonDirector {
     unawaited(_runFrom(0, _Mode.fresh, gen: ++_gen));
   }
 
-  /// Mientras el profesor habla: transcribe los últimos 2 s y, si hay palabras que él no dijo,
-  /// es el estudiante hablando encima → se calla y lo escucha. Si solo es su eco, sigue.
-  Future<void> _checkBargeIn() async {
-    if (_checkingEcho || !_started || state.value != ClassState.talking || !ears.canTranscribe) return;
-    if (!ears.mic.heardSomething()) return;
-    _checkingEcho = true;
-    try {
-      final gen = _gen;
-      final text = await ears.transcribe(ears.mic.recentAudio(2000));
-      if (text == null || gen != _gen || state.value != ClassState.talking || _isNoise(text)) return;
-      if (_isStudent(text, _recentSaid.join(' '))) {
-        if (kDebugMode) debugPrint('[oído] estudiante: "$text"');
-        await interrupt(fromRecent: true);
-      } else if (kDebugMode && text.isNotEmpty) {
-        debugPrint('[oído] eco ignorado: "$text"');
-      }
-    } finally {
-      _checkingEcho = false;
+  /// Botón de hablar presionado: el profesor se calla al instante y se graba al estudiante.
+  Future<void> pressTalk() async {
+    if (!_started || pressing.value) return;
+    // Sin Whisper ni Scribe: el reconocedor del sistema escucha por su cuenta hasta que el estudiante calla
+    if (!ears.canTranscribe) return interrupt();
+    pressing.value = true;
+    _beforePress = state.value;
+    ears.mic.beginManual();
+    _pressGen = await _silence();
+    state.value = ClassState.listening;
+    heard.value = '';
+    send({'op': 'state', 'value': 'listening'});
+    // Transcripción en vivo de lo que va diciendo
+    var busy = false;
+    _livePartial = Timer.periodic(const Duration(milliseconds: 2000), (_) async {
+      final pcm = ears.mic.manualCapture;
+      if (busy || !pressing.value || pcm == null || pcm.length < 16000) return;
+      busy = true;
+      final t = await ears.transcribe(pcm);
+      busy = false;
+      if (pressing.value && t != null && t.isNotEmpty && !_isNoise(t)) heard.value = t;
+    });
+  }
+
+  /// Botón suelto: se transcribe lo grabado y el profesor responde.
+  Future<void> releaseTalk() async {
+    if (!pressing.value) return;
+    pressing.value = false;
+    _livePartial?.cancel();
+    final gen = _pressGen;
+    final pcm = ears.mic.endManual();
+    // Si respondía a una pregunta del profesor, no es una interrupción
+    final interrupted = _beforePress != ClassState.listening;
+    // Menos de ~0,4 s es un toque sin querer, no una pregunta
+    var text = '';
+    if (pcm != null && pcm.length >= 12800) {
+      heard.value = 'Transcribiendo…';
+      text = await ears.transcribe(pcm) ?? '';
+    }
+    if (gen != _gen || _disposed) return;
+    if (_isNoise(text) || text.trim().isEmpty) {
+      heard.value = '';
+      return _afterEmptyTurn(gen);
+    }
+    heard.value = text;
+    return _answer(gen, text, interrupted: interrupted);
+  }
+
+  /// No se entendió nada: todo vuelve a como estaba antes de presionar.
+  void _afterEmptyTurn(int gen) {
+    switch (_beforePress) {
+      case ClassState.listening:
+        _awaitStudent(gen);
+      case ClassState.paused || ClassState.finished:
+        state.value = _beforePress;
+        send({'op': 'state', 'value': 'idle'});
+      default:
+        unawaited(_runFrom(slide.value, _Mode.resume, gen: gen));
     }
   }
 
-  /// El estudiante quiere hablar (botón "levantar la mano" o voz detectada).
-  Future<void> interrupt({bool fromRecent = false}) async {
+  /// El profesor hizo una pregunta: espera a que el estudiante presione el botón para responder.
+  void _awaitStudent(int gen) {
+    state.value = ClassState.listening;
+    heard.value = '';
+    send({'op': 'state', 'value': 'listening'});
+    _waitTimer?.cancel();
+    _waitTimer = Timer(const Duration(seconds: 20), () {
+      if (gen == _gen && !pressing.value && !_disposed) unawaited(_answer(gen, '(el estudiante se quedó callado)', interrupted: false));
+    });
+  }
+
+  /// Sin servicio de transcripción: el reconocedor del sistema escucha hasta que el estudiante calla.
+  Future<void> interrupt() async {
     if (state.value == ClassState.listening) return;
-    // Lo que el estudiante ya dijo encima del profesor se conserva como inicio de su pregunta
-    if (fromRecent) ears.mic.beginCaptureFromRecent();
     final gen = await _silence();
     unawaited(_listenAndAnswer(gen, interrupted: true));
   }
@@ -155,8 +198,8 @@ class LessonDirector {
     _disposed = true;
     _gen++;
     _call?.cancel();
-    _echoWatch?.cancel();
-    await _bargeSub?.cancel();
+    _livePartial?.cancel();
+    _waitTimer?.cancel();
     await _levelSub?.cancel();
     await voice.stop();
     await voice.dispose();
@@ -170,6 +213,7 @@ class LessonDirector {
     final gen = ++_gen;
     _call?.cancel();
     _call = null;
+    _waitTimer?.cancel();
     await voice.stop();
     send({'op': 'mouthStop'});
     caption.value = '';
@@ -187,7 +231,7 @@ class LessonDirector {
       }
       final control = await _perform(_slidePrompt(i, mode), gen);
       if (gen != _gen) return;
-      if (control == 'PREGUNTAR') return _listenAndAnswer(gen, interrupted: false);
+      if (control == 'PREGUNTAR') return ears.canTranscribe ? _awaitStudent(gen) : _listenAndAnswer(gen, interrupted: false);
       if (control == 'REPETIR') {
         mode = _Mode.again;
         continue;
@@ -228,7 +272,7 @@ class LessonDirector {
     if (gen != _gen) return;
     switch (control) {
       case 'PREGUNTAR' || 'ESPERAR':
-        return _listenAndAnswer(gen, interrupted: false);
+        return ears.canTranscribe ? _awaitStudent(gen) : _listenAndAnswer(gen, interrupted: false);
       case 'REPETIR':
         return _runFrom(slide.value, _Mode.again, gen: gen);
       case 'SIGUIENTE':
@@ -349,8 +393,6 @@ class LessonDirector {
   }
 
   Future<void> _say(String text, Utterance u) async {
-    _recentSaid.add(text);
-    if (_recentSaid.length > 3) _recentSaid.removeAt(0);
     state.value = ClassState.talking;
     caption.value = text;
     send({'op': 'state', 'value': 'talking'});
@@ -415,19 +457,6 @@ class LessonDirector {
     final said = _words(_tail(spoken, 500)).toSet();
     final hits = words.where(said.contains).length;
     return words.length >= 2 && hits / words.length >= 0.7;
-  }
-
-  /// ¿Lo oído trae palabras propias (del estudiante) además del eco de lo que dice el profesor?
-  @visibleForTesting
-  static bool isStudent(String heard, String said) => _isStudent(heard, said);
-
-  static bool _isStudent(String heard, String said) {
-    final words = _words(heard);
-    if (words.isEmpty) return false;
-    final ref = _words(said);
-    bool known(String w) => ref.any((r) => r == w || (w.length > 4 && r.length > 4 && (r.startsWith(w.substring(0, 4)) || w.startsWith(r.substring(0, 4)))));
-    final fresh = words.where((w) => !known(w)).length;
-    return fresh >= 2 && fresh / words.length >= 0.5;
   }
 
   static List<String> _words(String t) =>

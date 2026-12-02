@@ -29,7 +29,7 @@ El emulador usa el micrófono de la Mac solo si se lo activas:
 
 1. Inicia el emulador con `-allow-host-audio`, o en los controles extendidos (⋯) → **Microphone** activa *Virtual microphone uses host audio input*. Esa opción se apaga cada vez que se reinicia el emulador.
 2. En macOS, **Ajustes → Privacidad y seguridad → Micrófono**, permite el acceso a la app desde la que lanzaste el emulador (Terminal o Android Studio).
-3. Si después de un rato el micrófono deja de captar (en el registro aparece `inserting … us of silence`), apaga y vuelve a encender esa opción o reinicia el emulador. Es una falla del audio del emulador, no ocurre en un teléfono real.
+3. Si después de un rato el micrófono deja de captar (en el registro aparece `inserting … us of silence`), la app reabre la grabación sola; si sigue sin captar, reinicia el emulador. Es una falla del audio del emulador, no ocurre en un teléfono real.
 
 En el emulador no hay cancelación de eco: usa audífonos para que el micrófono no capte la voz del profesor por los parlantes.
 
@@ -85,6 +85,8 @@ tts-server/       docker compose del servidor de voz
 blender -b -P tools/blender/rig_professor.py -- modelo.glb assets/classroom/models/jaime_farfan.glb
 ```
 
-## Voz del estudiante y ruido
+## Hablar con el profesor
 
-El micrófono se abre con supresión de ruido, cancelación de eco y control de ganancia del sistema (fuente `VOICE_COMMUNICATION` en Android). Encima corre un detector de voz con piso de ruido adaptativo: el ruido constante sube el piso y deja de contar como voz. Mientras el profesor habla, el umbral sube para que su propio eco no lo interrumpa. Si hay demasiado ruido, se puede desactivar "manos libres" y usar el botón de la mano o escribir.
+Para preguntar, se mantiene presionado el botón del micrófono mientras se habla y se suelta al terminar. Al presionarlo, el profesor se calla al instante; lo dicho se transcribe en vivo y, al soltar, responde. Así su propia voz por los parlantes nunca se confunde con la del estudiante. Cuando el profesor hace una pregunta, espera unos 20 segundos a que el estudiante presione el botón; si no, continúa.
+
+El micrófono se abre con supresión de ruido, cancelación de eco y control de ganancia del sistema (fuente `VOICE_COMMUNICATION` en Android). Si el sistema deja de entregar audio (solo ceros, pasa en el emulador), la app reabre la grabación sola.

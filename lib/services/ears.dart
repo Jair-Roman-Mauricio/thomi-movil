@@ -77,14 +77,6 @@ class VoiceActivityDetector {
   }
 
   double get floorDb => _floorDb;
-
-  /// Abre un turno de habla ya confirmado desde fuera (p. ej. tras verificar que no es eco).
-  void forceSpeaking() {
-    speaking = true;
-    _above = openFrames;
-    _below = 0;
-    _speechFrames = 0;
-  }
 }
 
 enum EarEvent { speechStart, speechEnd }
@@ -99,32 +91,36 @@ class MicMonitor {
   StreamSubscription<Uint8List>? _sub;
   final _preroll = <Uint8List>[];
 
-  /// Últimos ~2 s de audio, para verificar si lo que suena es el estudiante o el eco del profesor.
-  final _recent = <Uint8List>[];
-  final _recentDb = <double>[];
+  /// Lo que se graba mientras el estudiante mantiene presionado el botón de hablar.
+  BytesBuilder? _manual;
   BytesBuilder? _capture;
   Uint8List? lastUtterance;
   int _frames = 0;
 
+  /// Tramos seguidos de silencio digital puro (todo ceros). Un micrófono real siempre tiene algo de
+  /// ruido; ceros exactos significan que el sistema dejó de entregar audio (pasa en el emulador).
+  int _deadFrames = 0;
+  DateTime _lastRevive = DateTime(2000);
+  bool _reviving = false;
+
   Stream<EarEvent> get events => _events.stream;
 
-  /// Audio de los últimos [ms] milisegundos.
-  Uint8List recentAudio([int ms = 1800]) {
-    final n = (ms / 20).round().clamp(0, _recent.length);
-    return Uint8List.fromList(_recent.sublist(_recent.length - n).expand((f) => f).toList());
+  /// Botón presionado: graba todo hasta soltarlo. Arranca con 200 ms de pre-roll para no
+  /// cortar la primera sílaba si el estudiante habla justo al presionar.
+  void beginManual() {
+    final pre = _preroll.length > 10 ? _preroll.sublist(_preroll.length - 10) : _preroll;
+    _manual = BytesBuilder()..add(Uint8List.fromList(pre.expand((f) => f).toList()));
   }
 
-  /// ¿Hubo sonido claro (por encima del piso) en los últimos [ms] milisegundos?
-  bool heardSomething([int ms = 1200]) {
-    final n = (ms / 20).round().clamp(0, _recentDb.length);
-    return _recentDb.sublist(_recentDb.length - n).where((db) => db > vad.floorDb + 8 && db > -52).length >= 8;
+  /// Botón suelto: devuelve lo grabado.
+  Uint8List? endManual() {
+    final pcm = _manual?.takeBytes();
+    _manual = null;
+    return pcm;
   }
 
-  /// El estudiante ya empezó a hablar: su turno arranca con los últimos segundos grabados.
-  void beginCaptureFromRecent([int ms = 2000]) {
-    _capture = BytesBuilder()..add(recentAudio(ms));
-    vad.forceSpeaking();
-  }
+  /// Lo grabado hasta ahora con el botón presionado (para transcribir en vivo).
+  Uint8List? get manualCapture => _manual?.toBytes();
 
   /// Lo capturado hasta ahora del turno en curso (para transcribir en vivo).
   Uint8List? get partialCapture => _capture?.toBytes();
@@ -166,7 +162,13 @@ class MicMonitor {
   }
 
   void _onFrame(Uint8List frame) {
-    final change = vad.process(frame.buffer.asInt16List(frame.offsetInBytes, frame.lengthInBytes ~/ 2));
+    final samples = frame.buffer.asInt16List(frame.offsetInBytes, frame.lengthInBytes ~/ 2);
+    _deadFrames = samples.every((v) => v == 0) ? _deadFrames + 1 : 0;
+    if (_deadFrames > 150) {
+      _deadFrames = 0;
+      unawaited(_revive());
+    }
+    final change = vad.process(samples);
     _levels.add(vad.levelDb);
     if (kDebugMode && ++_frames % 50 == 0) {
       debugPrint('[oído] nivel ${vad.levelDb.toStringAsFixed(1)} dB · piso ${vad.floorDb.toStringAsFixed(1)} dB · voz ${vad.speaking}');
@@ -174,12 +176,7 @@ class MicMonitor {
     // 400 ms de pre-roll para no cortar el inicio de la primera palabra
     _preroll.add(frame);
     if (_preroll.length > 20) _preroll.removeAt(0);
-    _recent.add(frame);
-    _recentDb.add(vad.levelDb);
-    if (_recent.length > 100) {
-      _recent.removeAt(0);
-      _recentDb.removeAt(0);
-    }
+    _manual?.add(frame);
     _capture?.add(frame);
     if (change == 1) {
       _capture = BytesBuilder()..add(Uint8List.fromList(_preroll.expand((f) => f).toList()));
@@ -188,6 +185,21 @@ class MicMonitor {
       lastUtterance = _capture?.takeBytes();
       _capture = null;
       _events.add(EarEvent.speechEnd);
+    }
+  }
+
+  /// Reabre la grabación (como máximo cada 5 s) cuando el audio se quedó en ceros.
+  Future<void> _revive() async {
+    if (_reviving || DateTime.now().difference(_lastRevive) < const Duration(seconds: 5)) return;
+    _reviving = true;
+    _lastRevive = DateTime.now();
+    if (kDebugMode) debugPrint('[oído] el micrófono entrega solo ceros: reabriendo la grabación');
+    try {
+      await stop();
+      await Future.delayed(const Duration(milliseconds: 300));
+      await start();
+    } finally {
+      _reviving = false;
     }
   }
 
