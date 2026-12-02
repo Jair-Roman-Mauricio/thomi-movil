@@ -23,6 +23,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -34,3 +35,21 @@ flutter:
     - assets/classroom/vendor/utils/
     - assets/lessons/
     - assets/images/
+
+# Ícono: generado desde tools/icon.html (T cromada con el haz azul del proyector).
+# Regenerar con: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: assets/icon/icon_full.png
+  android: true
+  adaptive_icon_background: "#EEF1F7"
+  adaptive_icon_foreground: assets/icon/icon_fg.png
+  adaptive_icon_foreground_inset: 8
+  ios: true
+  remove_alpha_ios: true
+  macos:
+    generate: true
+    image_path: assets/icon/icon_macos.png
+  windows:
+    generate: true
+    image_path: assets/icon/icon_full.png
+    icon_size: 256

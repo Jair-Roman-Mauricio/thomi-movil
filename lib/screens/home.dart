@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:record/record.dart';
 
 import '../data/catalog.dart';
 import '../ui/glass.dart';
@@ -31,6 +32,30 @@ const _dests = [
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // El micrófono se pide apenas se abre la app: la clase holográfica es una conversación por voz
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askMicrophone());
+  }
+
+  Future<void> _askMicrophone() async {
+    final rec = AudioRecorder();
+    final granted = await rec.hasPermission(); // muestra el diálogo del sistema si aún no se decidió
+    await rec.dispose();
+    if (granted || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: T.tinta,
+      duration: const Duration(seconds: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      content: Text(
+        'Sin micrófono, el profesor no podrá escucharte. Actívalo en los ajustes del dispositivo para hablar en clase.',
+        style: T.cuerpo(14, color: Colors.white),
+      ),
+    ));
+  }
 
   void _go(int i) => setState(() => _tab = i);
 
