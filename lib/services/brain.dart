@@ -21,6 +21,13 @@ class Brain {
     final client = http.Client();
     late final StreamController<String> out;
     out = StreamController<String>(onCancel: client.close);
+    // Interrumpir al profesor cancela la respuesta a propósito: eso no es un error de conexión
+    var cancelled = false;
+    void cancel() {
+      cancelled = true;
+      client.close();
+      if (!out.isClosed) out.close();
+    }
     () async {
       try {
         if (!Env.hasDeepseek) throw BrainException('Falta DEEPSEEK_API_KEY (ejecuta con --dart-define-from-file=env.json)');
@@ -47,13 +54,13 @@ class Brain {
           if (delta is String && delta.isNotEmpty) out.add(delta);
         }
       } catch (e) {
-        if (!out.isClosed) out.addError(e is BrainException ? e : BrainException('Sin conexión con el cerebro del profesor: $e'));
+        if (!cancelled && !out.isClosed) out.addError(e is BrainException ? e : BrainException('Sin conexión con el cerebro del profesor: $e'));
       } finally {
         client.close();
         if (!out.isClosed) await out.close();
       }
     }();
-    return BrainCall(out.stream, client.close);
+    return BrainCall(out.stream, cancel);
   }
 }
 

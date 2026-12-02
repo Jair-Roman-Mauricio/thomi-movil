@@ -77,6 +77,14 @@ class VoiceActivityDetector {
   }
 
   double get floorDb => _floorDb;
+
+  /// Abre un turno de habla ya confirmado desde fuera (p. ej. tras verificar que no es eco).
+  void forceSpeaking() {
+    speaking = true;
+    _above = openFrames;
+    _below = 0;
+    _speechFrames = 0;
+  }
 }
 
 enum EarEvent { speechStart, speechEnd }
@@ -90,11 +98,33 @@ class MicMonitor {
   final _levels = StreamController<double>.broadcast();
   StreamSubscription<Uint8List>? _sub;
   final _preroll = <Uint8List>[];
+
+  /// Últimos ~2 s de audio, para verificar si lo que suena es el estudiante o el eco del profesor.
+  final _recent = <Uint8List>[];
+  final _recentDb = <double>[];
   BytesBuilder? _capture;
   Uint8List? lastUtterance;
   int _frames = 0;
 
   Stream<EarEvent> get events => _events.stream;
+
+  /// Audio de los últimos [ms] milisegundos.
+  Uint8List recentAudio([int ms = 1800]) {
+    final n = (ms / 20).round().clamp(0, _recent.length);
+    return Uint8List.fromList(_recent.sublist(_recent.length - n).expand((f) => f).toList());
+  }
+
+  /// ¿Hubo sonido claro (por encima del piso) en los últimos [ms] milisegundos?
+  bool heardSomething([int ms = 1200]) {
+    final n = (ms / 20).round().clamp(0, _recentDb.length);
+    return _recentDb.sublist(_recentDb.length - n).where((db) => db > vad.floorDb + 8 && db > -52).length >= 8;
+  }
+
+  /// El estudiante ya empezó a hablar: su turno arranca con los últimos segundos grabados.
+  void beginCaptureFromRecent([int ms = 2000]) {
+    _capture = BytesBuilder()..add(recentAudio(ms));
+    vad.forceSpeaking();
+  }
 
   /// Lo capturado hasta ahora del turno en curso (para transcribir en vivo).
   Uint8List? get partialCapture => _capture?.toBytes();
@@ -144,6 +174,12 @@ class MicMonitor {
     // 400 ms de pre-roll para no cortar el inicio de la primera palabra
     _preroll.add(frame);
     if (_preroll.length > 20) _preroll.removeAt(0);
+    _recent.add(frame);
+    _recentDb.add(vad.levelDb);
+    if (_recent.length > 100) {
+      _recent.removeAt(0);
+      _recentDb.removeAt(0);
+    }
     _capture?.add(frame);
     if (change == 1) {
       _capture = BytesBuilder()..add(Uint8List.fromList(_preroll.expand((f) => f).toList()));
@@ -309,6 +345,11 @@ class Ears {
   final device = DeviceTranscriber();
   bool scribe = false;
   bool whisper = false;
+
+  bool get canTranscribe => scribe || whisper;
+
+  /// Transcribe un fragmento suelto (verificación de eco).
+  Future<String?> transcribe(Uint8List pcm) => scribe ? ScribeTranscriber.transcribe(pcm) : WhisperTranscriber.transcribe(pcm);
 
   /// Quién transcribe, para mostrarlo en la interfaz.
   String get label => scribe ? 'ElevenLabs Scribe' : whisper ? 'Whisper (Docker)' : 'Reconocimiento del dispositivo';

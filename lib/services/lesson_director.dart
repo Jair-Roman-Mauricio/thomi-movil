@@ -42,6 +42,11 @@ class LessonDirector {
   final _spoken = StringBuffer();
   StreamSubscription? _bargeSub;
   StreamSubscription? _levelSub;
+  Timer? _echoWatch;
+  bool _checkingEcho = false;
+
+  /// Lo que el profesor dijo en los últimos segundos (lo que puede estar volviendo por el parlante).
+  final _recentSaid = <String>[];
   bool _disposed = false;
   bool _started = false;
 
@@ -63,10 +68,15 @@ class LessonDirector {
     if (!await ears.mic.start()) {
       notice.value = 'No tengo permiso para usar el micrófono. Actívalo en los ajustes del dispositivo.';
     }
+    // Si el profesor está callado, cualquier voz es del estudiante: se le cede la palabra al instante.
+    // Mientras habla, el parlante devuelve su propia voz al micrófono: ahí no basta con detectar sonido,
+    // hay que comprobar que lo que se oye NO es lo que él mismo está diciendo (ver _checkBargeIn).
     _bargeSub = ears.mic.events.listen((e) {
       if (e != EarEvent.speechStart || !_started) return;
-      if (const {ClassState.talking, ClassState.thinking, ClassState.paused, ClassState.finished}.contains(state.value)) interrupt();
+      if (const {ClassState.thinking, ClassState.paused, ClassState.finished}.contains(state.value)) interrupt();
+      if (state.value == ClassState.talking && !ears.canTranscribe) interrupt();
     });
+    _echoWatch = Timer.periodic(const Duration(milliseconds: 1300), (_) => _checkBargeIn());
     _ack = voice.prepare(_ackText)..ignore();
     _levelSub = ears.mic.levels.listen((db) => micLevel.value = ((db + 60) / 50).clamp(0.0, 1.0));
     state.value = ClassState.ready;
@@ -80,9 +90,32 @@ class LessonDirector {
     unawaited(_runFrom(0, _Mode.fresh, gen: ++_gen));
   }
 
+  /// Mientras el profesor habla: transcribe los últimos 2 s y, si hay palabras que él no dijo,
+  /// es el estudiante hablando encima → se calla y lo escucha. Si solo es su eco, sigue.
+  Future<void> _checkBargeIn() async {
+    if (_checkingEcho || !_started || state.value != ClassState.talking || !ears.canTranscribe) return;
+    if (!ears.mic.heardSomething()) return;
+    _checkingEcho = true;
+    try {
+      final gen = _gen;
+      final text = await ears.transcribe(ears.mic.recentAudio(2000));
+      if (text == null || gen != _gen || state.value != ClassState.talking || _isNoise(text)) return;
+      if (_isStudent(text, _recentSaid.join(' '))) {
+        if (kDebugMode) debugPrint('[oído] estudiante: "$text"');
+        await interrupt(fromRecent: true);
+      } else if (kDebugMode && text.isNotEmpty) {
+        debugPrint('[oído] eco ignorado: "$text"');
+      }
+    } finally {
+      _checkingEcho = false;
+    }
+  }
+
   /// El estudiante quiere hablar (botón "levantar la mano" o voz detectada).
-  Future<void> interrupt() async {
+  Future<void> interrupt({bool fromRecent = false}) async {
     if (state.value == ClassState.listening) return;
+    // Lo que el estudiante ya dijo encima del profesor se conserva como inicio de su pregunta
+    if (fromRecent) ears.mic.beginCaptureFromRecent();
     final gen = await _silence();
     unawaited(_listenAndAnswer(gen, interrupted: true));
   }
@@ -122,6 +155,7 @@ class LessonDirector {
     _disposed = true;
     _gen++;
     _call?.cancel();
+    _echoWatch?.cancel();
     await _bargeSub?.cancel();
     await _levelSub?.cancel();
     await voice.stop();
@@ -221,6 +255,8 @@ class LessonDirector {
     String? control;
 
     void push(List<Beat> list) {
+      // Si el estudiante ya interrumpió, no se sintetiza lo que quedaba del turno cancelado
+      if (gen != _gen || beats.isClosed) return;
       for (final b in list) {
         if (b is Say) {
           // Síntesis encadenada: la frase n+1 se prepara mientras suena la n
@@ -313,6 +349,8 @@ class LessonDirector {
   }
 
   Future<void> _say(String text, Utterance u) async {
+    _recentSaid.add(text);
+    if (_recentSaid.length > 3) _recentSaid.removeAt(0);
     state.value = ClassState.talking;
     caption.value = text;
     send({'op': 'state', 'value': 'talking'});
@@ -377,6 +415,19 @@ class LessonDirector {
     final said = _words(_tail(spoken, 500)).toSet();
     final hits = words.where(said.contains).length;
     return words.length >= 2 && hits / words.length >= 0.7;
+  }
+
+  /// ¿Lo oído trae palabras propias (del estudiante) además del eco de lo que dice el profesor?
+  @visibleForTesting
+  static bool isStudent(String heard, String said) => _isStudent(heard, said);
+
+  static bool _isStudent(String heard, String said) {
+    final words = _words(heard);
+    if (words.isEmpty) return false;
+    final ref = _words(said);
+    bool known(String w) => ref.any((r) => r == w || (w.length > 4 && r.length > 4 && (r.startsWith(w.substring(0, 4)) || w.startsWith(r.substring(0, 4)))));
+    final fresh = words.where((w) => !known(w)).length;
+    return fresh >= 2 && fresh / words.length >= 0.5;
   }
 
   static List<String> _words(String t) =>
