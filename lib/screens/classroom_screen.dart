@@ -285,18 +285,13 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([director.state, director.micLevel, director.handsFree]),
+        animation: Listenable.merge([director.state, director.micLevel]),
         builder: (context, _) {
           final s = director.state.value;
           final listening = s == ClassState.listening;
           final paused = s == ClassState.paused;
           return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-            _RoundGlass(
-              icon: director.handsFree.value ? PhosphorIconsFill.ear : PhosphorIconsRegular.earSlash,
-              tooltip: director.handsFree.value ? 'Manos libres: puedes interrumpir hablando' : 'Manos libres desactivado',
-              active: director.handsFree.value,
-              onTap: () => director.handsFree.value = !director.handsFree.value,
-            ),
+            _MicMeter(level: director.micLevel.value),
             const SizedBox(width: 8),
             _RoundGlass(icon: PhosphorIconsBold.keyboard, tooltip: 'Escribir una pregunta', onTap: onAskTyped),
             const SizedBox(width: 8),
@@ -309,6 +304,33 @@ class _Controls extends StatelessWidget {
             _HandButton(listening: listening, level: director.micLevel.value, onTap: director.interrupt),
           ]);
         },
+      );
+}
+
+/// El micrófono está abierto toda la clase: tres barras muestran lo que oye en vivo.
+class _MicMeter extends StatelessWidget {
+  const _MicMeter({required this.level});
+  final double level;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Micrófono activo: habla cuando quieras para preguntar',
+        child: Glass(
+          padding: const EdgeInsets.fromLTRB(11, 11, 13, 11),
+          radius: 99,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(PhosphorIconsFill.microphone, size: 18, color: T.acento),
+            const SizedBox(width: 7),
+            for (final k in const [0.15, 0.4, 0.7])
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 90),
+                width: 3,
+                height: 5 + 12 * (level > k ? ((level - k) / (1 - k)).clamp(0.3, 1.0) : 0.0),
+                margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                decoration: BoxDecoration(color: level > k ? T.acento : T.linea, borderRadius: BorderRadius.circular(2)),
+              ),
+          ]),
+        ),
       );
 }
 
@@ -350,11 +372,10 @@ class _HandButton extends StatelessWidget {
 }
 
 class _RoundGlass extends StatelessWidget {
-  const _RoundGlass({required this.icon, required this.tooltip, required this.onTap, this.active = false});
+  const _RoundGlass({required this.icon, required this.tooltip, required this.onTap});
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  final bool active;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -364,7 +385,7 @@ class _RoundGlass extends StatelessWidget {
           child: Glass(
             padding: const EdgeInsets.all(11),
             radius: 99,
-            child: Icon(icon, size: 20, color: active ? T.acento : T.texto),
+            child: Icon(icon, size: 20, color: T.texto),
           ),
         ),
       );
@@ -394,7 +415,7 @@ class _StartGate extends StatelessWidget {
                       Text(director.lesson.title, style: T.titulo(22, weight: FontWeight.w700), textAlign: TextAlign.center),
                       const SizedBox(height: 8),
                       Text(
-                        'Puedes levantar la mano o simplemente hablar para interrumpir. Si hay mucho ruido, escribe tu pregunta.',
+                        'El micrófono queda activo durante toda la clase: habla cuando quieras y el profesor te escuchará. Si hay mucho ruido, escribe tu pregunta.',
                         style: T.cuerpo(14, color: T.texto2),
                         textAlign: TextAlign.center,
                       ),

@@ -376,9 +376,13 @@ class Profesor {
       aimBone(b('upperarm'), b('forearm'), this.aim.target, this.aim.w);
       aimBone(b('forearm'), b('hand'), this.aim.target, this.aim.w);
       // Muñeca recta: la mano sigue la línea del antebrazo (sin esto cae doblada)
-      aimBone(b('hand'), b('middle_01'), this.aim.target, this.aim.w * 0.92, 0.9);
-      aimBone(b('index_01'), b('index_02'), this.aim.target, this.aim.w);
-      aimBone(b('index_02'), b('index_03'), this.aim.target, this.aim.w);
+      aimBone(b('hand'), b('middle_01'), this.aim.target, this.aim.w, 1.2);
+      // Señala con la mano abierta y los dedos juntos, como un profesor frente a la proyección.
+      // Los dedos del modelo están casi fundidos: doblarlos en puño los deforma en una garra.
+      for (const f of ['index', 'middle', 'ring', 'pinky']) {
+        aimBone(b(`${f}_01`), b(`${f}_02`), this.aim.target, this.aim.w);
+        aimBone(b(`${f}_02`), b(`${f}_03`), this.aim.target, this.aim.w);
+      }
     } else if (this.aim.releasing && this.aim.w <= 0.01) {
       this.aim.side = null;
       this.aim.releasing = false;

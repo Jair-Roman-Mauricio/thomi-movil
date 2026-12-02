@@ -36,9 +36,6 @@ class LessonDirector {
   final voiceLabel = ValueNotifier('');
   final micLevel = ValueNotifier(0.0);
 
-  /// Interrumpir hablando (manos libres). Si es false, solo con el botón.
-  final handsFree = ValueNotifier(true);
-
   int _gen = 0;
   BrainCall? _call;
   final _history = <Map<String, String>>[];
@@ -46,6 +43,12 @@ class LessonDirector {
   StreamSubscription? _bargeSub;
   StreamSubscription? _levelSub;
   bool _disposed = false;
+  bool _started = false;
+
+  /// "Buena pregunta, Jair, la responderé.": sintetizada al inicio para decirla sin demora
+  /// mientras el cerebro prepara la respuesta.
+  Future<Utterance>? _ack;
+  String get _ackText => 'Buena pregunta, $studentName, la responderé.';
 
   Future<void> init() async {
     voice = await pickVoice();
@@ -55,9 +58,16 @@ class LessonDirector {
     }
     await ears.init();
     voiceLabel.value = '${voice.label} · oído: ${ears.label}';
+    // El micrófono queda abierto toda la clase: el estudiante puede hablar en cualquier momento
+    // (mientras el profesor explica, piensa, está en pausa o al terminar) y el profesor cede la palabra.
+    if (!await ears.mic.start()) {
+      notice.value = 'No tengo permiso para usar el micrófono. Actívalo en los ajustes del dispositivo.';
+    }
     _bargeSub = ears.mic.events.listen((e) {
-      if (e == EarEvent.speechStart && state.value == ClassState.talking && handsFree.value) interrupt();
+      if (e != EarEvent.speechStart || !_started) return;
+      if (const {ClassState.talking, ClassState.thinking, ClassState.paused, ClassState.finished}.contains(state.value)) interrupt();
     });
+    _ack = voice.prepare(_ackText)..ignore();
     _levelSub = ears.mic.levels.listen((db) => micLevel.value = ((db + 60) / 50).clamp(0.0, 1.0));
     state.value = ClassState.ready;
   }
@@ -66,6 +76,7 @@ class LessonDirector {
 
   Future<void> start() async {
     send({'op': 'deck', 'deck': lesson.raw});
+    _started = true;
     unawaited(_runFrom(0, _Mode.fresh, gen: ++_gen));
   }
 
@@ -94,7 +105,6 @@ class LessonDirector {
   Future<void> hold() async {
     if (state.value == ClassState.finished) return;
     await _silence();
-    await ears.mic.stop();
     state.value = ClassState.listening;
     heard.value = '';
     send({'op': 'state', 'value': 'listening'});
@@ -154,7 +164,6 @@ class LessonDirector {
     if (gen == _gen && i >= total) {
       state.value = ClassState.finished;
       send({'op': 'state', 'value': 'idle'});
-      await ears.mic.stop();
     }
   }
 
@@ -179,7 +188,9 @@ class LessonDirector {
   Future<void> _answer(int gen, String text, {required bool interrupted}) async {
     state.value = ClassState.thinking;
     send({'op': 'state', 'value': 'thinking'});
-    final control = await _perform(_answerPrompt(text, interrupted), gen);
+    // A una pregunta, el profesor la reconoce al instante y responde en streaming detrás
+    final acknowledge = interrupted && _isQuestion(text);
+    final control = await _perform(_answerPrompt(text, interrupted, acknowledged: acknowledge), gen, preface: acknowledge ? _ack : null);
     if (gen != _gen) return;
     switch (control) {
       case 'PREGUNTAR' || 'ESPERAR':
@@ -195,7 +206,7 @@ class LessonDirector {
 
   /// Un turno del profesor: streaming del LLM → frases → voz (preparada en cadena para que no
   /// haya pausas) y acciones físicas en su lugar. Devuelve la etiqueta de control final.
-  Future<String?> _perform(String prompt, int gen) async {
+  Future<String?> _perform(String prompt, int gen, {Future<Utterance>? preface}) async {
     final messages = [
       {'role': 'system', 'content': _system()},
       ..._history,
@@ -238,11 +249,20 @@ class LessonDirector {
       cancelOnError: true,
     );
 
-    if (handsFree.value) await ears.mic.start();
     ears.mic.vad
       ..echoMode = true
       ..marginDb = 16
       ..openFrames = 12;
+
+    // La frase de reconocimiento suena mientras el cerebro ya está escribiendo la respuesta
+    if (preface != null) {
+      try {
+        final u = await preface;
+        if (gen == _gen) await _say(_ackText, u);
+      } catch (_) {
+        // Si no se pudo sintetizar, se responde directamente
+      }
+    }
 
     await for (final item in beats.stream) {
       if (gen != _gen) break;
@@ -268,25 +288,43 @@ class LessonDirector {
         u = await voice.prepare(text);
       }
       if (gen != _gen) break;
-      state.value = ClassState.talking;
-      caption.value = text;
-      send({'op': 'state', 'value': 'talking'});
-      await voice.play(
-        u,
-        onStart: (tl) {
-          if (tl != null) send({'op': 'timeline', ...tl.toJson(), 'offset': 60});
-        },
-        onWord: (w, ms) => send({'op': 'word', 'text': w, 'dur': ms}),
-      );
+      await _say(text, u);
       _spoken.write('$text ');
     }
     await sub.cancel();
+    ears.mic.vad
+      ..echoMode = false
+      ..marginDb = 10
+      ..openFrames = 10;
     if (gen == _gen) {
       _remember(prompt, raw.toString());
       send({'op': 'state', 'value': 'idle'});
       caption.value = '';
     }
     return control;
+  }
+
+  Future<void> _say(String text, Utterance u) async {
+    state.value = ClassState.talking;
+    caption.value = text;
+    send({'op': 'state', 'value': 'talking'});
+    await voice.play(
+      u,
+      onStart: (tl) {
+        if (tl != null) send({'op': 'timeline', ...tl.toJson(), 'offset': 60});
+      },
+      onWord: (w, ms) => send({'op': 'word', 'text': w, 'dur': ms}),
+    );
+  }
+
+  static final _questionStart = RegExp(
+    r'^(qu[eé]|c[oó]mo|por ?qu[eé]|cu[aá]l|cu[aá]ndo|d[oó]nde|qui[eé]n|para qu[eé]|puede|podr[ií]a|se puede|y si|profe)\b',
+    caseSensitive: false,
+  );
+
+  static bool _isQuestion(String t) {
+    final s = t.trim().toLowerCase().replaceAll(RegExp(r'^[¿¡\s,]+'), '');
+    return t.contains('?') || t.contains('¿') || _questionStart.hasMatch(s);
   }
 
   void _act(Act a) {
@@ -354,12 +392,12 @@ El estudiante se llama $studentName. Llámalo por su nombre de vez en cuando, no
         final said = _spoken.toString().trim();
         return '$head\nRetoma la explicación de esta diapositiva justo donde la dejaste. '
             '${said.isEmpty ? '' : 'Ya dijiste: «${_tail(said, 400)}». No lo repitas. '}'
-            'Puedes empezar con un conector natural ("bueno, como te decía…"). Termina con [SIGUIENTE].';
+            'Puedes empezar con un conector natural ("como te decía…", "continuemos"). Termina con [SIGUIENTE].';
       case _Mode.fresh:
         final extra = i == 0
-            ? 'Es el inicio de la clase: saluda al estudiante por su nombre con [GESTO:saludar], preséntate en una frase con una broma ligera y cuenta qué van a ver hoy.'
+            ? 'Es el inicio de la clase: saluda al estudiante por su nombre con [GESTO:saludar], preséntate brevemente y con cordialidad, y explica qué van a ver hoy y por qué importa.'
             : i == total - 1
-                ? 'Es la última diapositiva: resume en tres ideas, deja el reto, despídete con calidez y pregúntale si tiene alguna duda. Termina con [PREGUNTAR].'
+                ? 'Es la última diapositiva: resume en tres ideas, deja el reto, despídete con cordialidad y pregúntale si tiene alguna duda. Termina con [PREGUNTAR].'
                 : (i == 2 || i == 4)
                     ? 'Al terminar, hazle una pregunta corta al estudiante para comprobar que entendió, y termina con [PREGUNTAR] en lugar de [SIGUIENTE].'
                     : 'Termina con [SIGUIENTE].';
@@ -367,19 +405,19 @@ El estudiante se llama $studentName. Llámalo por su nombre de vez en cuando, no
     }
   }
 
-  String _answerPrompt(String text, bool interrupted) {
+  String _answerPrompt(String text, bool interrupted, {bool acknowledged = false}) {
     final s = lesson.slides[slide.value];
     final last = _tail(_spoken.toString().trim(), 260);
     return '''Estás en la DIAPOSITIVA ${slide.value + 1} (id: ${s.id}).
 ${s.describe()}
 ${interrupted ? 'El estudiante te interrumpió mientras explicabas' : 'Le hiciste una pregunta al estudiante'}${last.isEmpty ? '' : '; lo último que dijiste fue: «$last»'}.
 El estudiante dijo: «$text»
-
+${acknowledged ? 'Ya le dijiste en voz alta: «$_ackText». No lo repitas ni vuelvas a decir "buena pregunta": empieza directamente con la respuesta.\n' : ''}
 Responde como un profesor real, en 30 a 110 palabras:
 - Si es una pregunta, respóndela bien (puedes señalar o ampliar elementos de la diapositiva actual).
 - Si dice que no entiende, explícalo con otra analogía más simple.
-- Si respondió a tu pregunta, valora lo que acertó con calidez y corrige con claridad lo que no.
-- Si fue algo sin relación o una broma, síguele la broma en una frase y vuelve al tema.
+- Si respondió a tu pregunta, reconoce lo que acertó y corrige con precisión lo que no.
+- Si fue algo sin relación con la clase, respóndelo con cortesía en una frase y vuelve al tema.
 Termina con UNA etiqueta de control: [CONTINUAR] para retomar donde ibas, [REPETIR] si conviene explicar de nuevo
 toda la diapositiva, [SIGUIENTE] si ya pueden avanzar, o [PREGUNTAR] si le hiciste otra pregunta y esperas respuesta.''';
   }

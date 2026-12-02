@@ -95,6 +95,9 @@ class MicMonitor {
   int _frames = 0;
 
   Stream<EarEvent> get events => _events.stream;
+
+  /// Lo capturado hasta ahora del turno en curso (para transcribir en vivo).
+  Uint8List? get partialCapture => _capture?.toBytes();
   Stream<double> get levels => _levels.stream;
   bool get running => _sub != null;
 
@@ -333,7 +336,22 @@ class Ears {
           : mic.events.firstWhere((e) => e == EarEvent.speechStart).timeout(const Duration(seconds: 12), onTimeout: () => EarEvent.speechEnd);
       if (await started != EarEvent.speechStart) return '';
       onPartial('…');
+      // Streaming: mientras el estudiante habla, se transcribe lo acumulado y se muestra en vivo
+      var busy = false;
+      var ended = false;
+      final live = whisper
+          ? Timer.periodic(const Duration(milliseconds: 1400), (_) async {
+              final pcm = mic.partialCapture;
+              if (busy || ended || pcm == null || pcm.length < 16000) return;
+              busy = true;
+              final t = await WhisperTranscriber.transcribe(pcm);
+              busy = false;
+              if (!ended && t != null && t.isNotEmpty) onPartial(t);
+            })
+          : null;
       await mic.events.firstWhere((e) => e == EarEvent.speechEnd).timeout(const Duration(seconds: 40), onTimeout: () => EarEvent.speechEnd);
+      ended = true;
+      live?.cancel();
       final pcm = mic.lastUtterance;
       // Menos de ~0,4 s es un golpe o un carraspeo, no una pregunta
       if (pcm == null || pcm.length < 12800) return '';
@@ -342,9 +360,12 @@ class Ears {
       onPartial(text);
       return text;
     }
+    // Sin servicio de transcripción: el reconocedor del sistema necesita el micrófono un momento
     await mic.stop();
     if (!supportsDeviceStt) return '';
-    return device.listen(onPartial: onPartial);
+    final text = await device.listen(onPartial: onPartial);
+    await mic.start();
+    return text;
   }
 
   Future<void> cancel() async {
