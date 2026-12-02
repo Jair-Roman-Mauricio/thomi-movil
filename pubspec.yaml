@@ -1,0 +1,36 @@
+name: thomy
+description: "THOMY: plataforma de cursos con profesores holográficos."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.11.4
+
+dependencies:
+  audio_session: ^0.2.4
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.1.5
+  flutter_tts: ^4.2.5
+  google_fonts: ^8.2.1
+  http: ^1.6.0
+  just_audio: ^0.10.6
+  phosphor_flutter: ^2.1.0
+  record: ^6.2.1
+  speech_to_text: ^7.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/classroom/
+    - assets/classroom/models/
+    - assets/classroom/vendor/
+    - assets/classroom/vendor/loaders/
+    - assets/classroom/vendor/utils/
+    - assets/lessons/
+    - assets/images/

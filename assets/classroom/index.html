@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Aula holográfica</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..750&family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="classroom.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+  <div class="sala" aria-hidden="true">
+    <div class="ambiente"><i></i><i></i></div>
+    <div class="piso"></div>
+  </div>
+
+  <main class="proyeccion" id="proyeccion">
+    <div class="haz" aria-hidden="true"></div>
+    <section class="lamina" id="lamina" aria-live="polite"></section>
+  </main>
+
+  <canvas id="escena"></canvas>
+
+  <div class="carga" id="carga">
+    <div class="carga-anillo"></div>
+    <p>Calibrando proyector holográfico…</p>
+  </div>
+
+  <script type="module" src="classroom.js"></script>
+</body>
+</html>

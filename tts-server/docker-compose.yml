@@ -1,0 +1,9 @@
+# Voz local de la demo (Kokoro TTS, API compatible con OpenAI + marcas de tiempo por palabra).
+# Se reemplazará por la voz clonada de ElevenLabs cuando esté la grabación del profesor.
+services:
+  tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: thomy-tts
+    ports:
+      - "8880:8880"
+    restart: unless-stopped

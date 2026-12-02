@@ -1,0 +1,190 @@
+/* Aula holográfica: la sala es blanca (cristal esmerilado claro) con un único acento azul que brilla.
+   La diapositiva es luz proyectada sobre la pared; el holograma vive en el canvas encima. */
+:root {
+  --fondo: #f4f6fa;
+  --pared: #ffffff;
+  --texto: #0b0d12;
+  --texto-2: #4f5566;
+  --texto-3: #8a90a0;
+  --linea: rgba(12, 18, 32, 0.08);
+  --linea-fuerte: rgba(12, 18, 32, 0.16);
+  --acento: hsl(220 100% 56%);
+  --acento-suave: hsl(220 100% 56% / 0.12);
+  --brillo: linear-gradient(90deg, transparent, var(--acento), transparent);
+  --titulos: "Bricolage Grotesque", "Geist", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --salida: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: var(--fondo);
+  color: var(--texto);
+  font: 15px/1.45 "Geist", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Sala ---------- */
+.sala { position: fixed; inset: 0; overflow: hidden; }
+.ambiente i { position: absolute; border-radius: 50%; filter: blur(90px); background: var(--acento); }
+.ambiente i:first-child { width: 70vw; height: 40vh; left: 20vw; top: -30vh; opacity: 0.16; animation: deriva 26s ease-in-out infinite alternate; }
+.ambiente i:last-child { width: 45vw; height: 45vw; right: -18vw; bottom: -30vw; opacity: 0.1; animation: deriva 34s ease-in-out infinite alternate-reverse; }
+@keyframes deriva { to { transform: translate3d(8vw, 4vh, 0) scale(1.12); } }
+.piso {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 22vh;
+  background: linear-gradient(180deg, rgba(12, 18, 32, 0) 0%, rgba(12, 18, 32, 0.035) 100%);
+  border-top: 1px solid rgba(12, 18, 32, 0.05);
+}
+
+/* ---------- Proyección ---------- */
+.proyeccion {
+  position: fixed;
+  left: max(3vw, env(safe-area-inset-left));
+  top: 4.5vh;
+  width: min(64vw, calc(76vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+}
+.haz {
+  position: absolute; inset: -6% -4%; border-radius: 40px; pointer-events: none;
+  background: radial-gradient(60% 60% at 50% 45%, hsl(220 100% 70% / 0.18), transparent 70%);
+  filter: blur(12px);
+}
+.lamina {
+  position: absolute; inset: 0; overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(rgba(255, 255, 255, 0.96), rgba(250, 252, 255, 0.92));
+  border: 1px solid var(--linea);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 20px 50px -18px rgba(20, 40, 90, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.6);
+  transform-origin: 50% 50%;
+  transition: transform 900ms var(--salida), filter 300ms ease;
+  will-change: transform;
+}
+/* El filo de luz superior, firma visual de la familia Aula */
+.lamina::before {
+  content: ""; position: absolute; left: 14%; right: 14%; top: -1px; height: 2px; border-radius: 2px; z-index: 3;
+  background: var(--brillo); box-shadow: 0 -4px 26px 2px hsl(220 100% 56% / 0.5);
+}
+/* Textura de proyección: líneas de barrido muy tenues */
+.lamina::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(31, 107, 255, 0.025) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+.lamina[data-cambio] { animation: parpadeo 520ms steps(6) both; }
+@keyframes parpadeo {
+  0% { opacity: 1; filter: none; }
+  20% { opacity: 0.3; filter: blur(2px) saturate(0.4); }
+  40% { opacity: 0.85; }
+  60% { opacity: 0.45; filter: blur(1px); }
+  100% { opacity: 1; filter: none; }
+}
+
+.contenido {
+  position: absolute; inset: 0;
+  padding: 6.5cqw 7cqw 6cqw;
+  display: flex; flex-direction: column;
+}
+.contenido > * { animation: entra 640ms var(--salida) both; }
+.contenido > *:nth-child(2) { animation-delay: 80ms; }
+.contenido > *:nth-child(3) { animation-delay: 160ms; }
+@keyframes entra { from { opacity: 0; transform: translateY(1.4cqw); } }
+
+.kicker { font: 600 1.45cqw/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--acento); margin-bottom: 1.6cqw; }
+.titulo { font: 680 4.1cqw/1.05 var(--titulos); letter-spacing: -0.025em; margin-top: 0.6cqw; text-wrap: balance; max-width: 80%; }
+.subtitulo { font: 450 2cqw/1.35 "Geist", sans-serif; color: var(--texto-2); margin-top: 1.6cqw; max-width: 70%; }
+.pie { position: absolute; left: 7cqw; right: 7cqw; bottom: 3.2cqw; display: flex; justify-content: space-between; font: 500 1.3cqw/1 "Geist", sans-serif; color: var(--texto-3); font-variant-numeric: tabular-nums; }
+
+/* Portada */
+.portada { justify-content: center; }
+.portada .titulo { font-size: 6.2cqw; max-width: 72%; }
+.portada .marca { position: absolute; right: 7cqw; top: 6.5cqw; width: 9cqw; aspect-ratio: 1; border-radius: 2.4cqw; display: grid; place-items: center;
+  background: linear-gradient(160deg, #ffffff, #e9edf5); border: 1px solid var(--linea-fuerte);
+  box-shadow: inset 0 1px 0 #fff, 0 1.2cqw 3cqw -1cqw rgba(20, 40, 90, 0.3); font: 750 5cqw/1 var(--titulos); color: #c9ced9;
+  background-clip: padding-box; overflow: hidden; }
+.portada .marca::after { content: ""; position: absolute; left: 12%; right: 12%; top: 54%; height: 0.35cqw; background: var(--acento); box-shadow: 0 0 1.4cqw var(--acento); border-radius: 1cqw; }
+.portada .marca { position: absolute; }
+
+/* Viñetas */
+.vinetas { list-style: none; margin-top: 3.6cqw; display: grid; gap: 1.5cqw; max-width: 86%; }
+.vinetas li {
+  position: relative; display: grid; grid-template-columns: 2.6cqw 1fr; align-items: start;
+  font: 500 2.25cqw/1.35 "Geist", sans-serif; color: var(--texto);
+  padding: 1.1cqw 1.4cqw; border-radius: 1.3cqw; border: 1px solid transparent;
+  transition: background-color 300ms ease, border-color 300ms ease, box-shadow 300ms ease, opacity 300ms ease;
+}
+.vinetas li span.n { width: 0.8cqw; height: 0.8cqw; border-radius: 50%; background: var(--acento); box-shadow: 0 0 1cqw hsl(220 100% 56% / 0.6); margin-top: 1.05cqw; }
+.vinetas li b { font-weight: 650; }
+
+/* Diagramas (ER y nube) */
+.diagrama { position: relative; flex: 1; margin-top: 2cqw; }
+.diagrama svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.diagrama path { fill: none; stroke: var(--linea-fuerte); stroke-width: 0.22; stroke-dasharray: 0.9 0.6; }
+.diagrama path.flujo { stroke: var(--acento); stroke-dasharray: 1.2 1.2; animation: fluye 1.6s linear infinite; opacity: 0.55; }
+@keyframes fluye { to { stroke-dashoffset: -4.8; } }
+.diagrama .etq { font: 600 1.2px "Geist Mono", monospace; fill: var(--texto-3); text-anchor: middle; }
+.nodo {
+  position: absolute; transform: translate(-50%, -50%);
+  min-width: 13cqw; padding: 1.1cqw 1.4cqw; border-radius: 1.4cqw;
+  background: linear-gradient(rgba(255, 255, 255, 0.98), rgba(244, 247, 252, 0.95));
+  border: 1px solid var(--linea-fuerte);
+  box-shadow: inset 0 1px 0 #fff, 0 0.8cqw 2cqw -0.8cqw rgba(20, 40, 90, 0.22);
+  transition: box-shadow 300ms ease, border-color 300ms ease, transform 400ms var(--salida), opacity 300ms ease;
+}
+.nodo h4 { font: 650 1.75cqw/1.1 var(--titulos); letter-spacing: -0.01em; display: flex; align-items: center; gap: 0.7cqw; }
+.nodo h4::before { content: ""; width: 0.7cqw; height: 0.7cqw; border-radius: 50%; background: var(--acento); box-shadow: 0 0 0.8cqw var(--acento); }
+.nodo p { font: 500 1.2cqw/1.4 var(--mono); color: var(--texto-2); margin-top: 0.6cqw; white-space: pre-line; }
+
+/* Código */
+.codigo {
+  margin-top: 2.6cqw; padding: 2cqw 2.4cqw; border-radius: 1.6cqw; counter-reset: l;
+  background: #0d1220; color: #dfe6f5; font: 500 1.75cqw/1.75 var(--mono);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1.6cqw 3cqw -1.6cqw rgba(13, 18, 32, 0.6);
+  max-width: 88%;
+}
+.codigo .ln { display: block; padding: 0 1cqw; border-radius: 0.6cqw; transition: background-color 300ms ease, opacity 300ms ease; white-space: pre; }
+.codigo .ln::before { counter-increment: l; content: counter(l); display: inline-block; width: 2.6cqw; color: #5a6480; }
+.codigo .kw { color: #7fb0ff; font-weight: 600; }
+.codigo .st { color: #8fe3b8; }
+.codigo .nm { color: #ffc77a; }
+
+/* Comparativa */
+.tabla { margin-top: 2.6cqw; border-collapse: separate; border-spacing: 0; width: 88%; font: 500 1.7cqw/1.35 "Geist", sans-serif; }
+.tabla th { text-align: left; font: 600 1.25cqw/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--texto-3); padding: 0 1.4cqw 1.2cqw; }
+.tabla th:nth-child(n+2) { color: var(--acento); }
+.tabla td { padding: 1.15cqw 1.4cqw; border-top: 1px solid var(--linea); transition: background-color 300ms ease, opacity 300ms ease; }
+.tabla td:first-child { font-weight: 650; color: var(--texto); }
+.tabla td:nth-child(n+2) { color: var(--texto-2); }
+
+/* ---------- Señalar y enfocar ---------- */
+[data-el] { transition: background-color 300ms ease, box-shadow 300ms ease, opacity 400ms ease, border-color 300ms ease; }
+.lamina[data-foco] [data-el]:not(.senalado) { opacity: 0.38; }
+.vinetas li.senalado { background: var(--acento-suave); border-color: hsl(220 100% 56% / 0.35); box-shadow: 0 0 0 1px hsl(220 100% 56% / 0.12), 0 0 2.4cqw -0.4cqw hsl(220 100% 56% / 0.45); }
+.nodo.senalado { border-color: var(--acento); box-shadow: 0 0 0 0.25cqw hsl(220 100% 56% / 0.18), 0 0 3cqw -0.5cqw hsl(220 100% 56% / 0.6); transform: translate(-50%, -50%) scale(1.06); }
+.codigo .ln.senalado { background: rgba(127, 176, 255, 0.16); box-shadow: inset 0.25cqw 0 0 var(--acento); }
+tr.senalado td { background: var(--acento-suave); }
+
+/* ---------- Carga ---------- */
+.carga { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: var(--fondo); transition: opacity 600ms ease; z-index: 10; color: var(--texto-2); font-weight: 500; }
+.carga[data-listo] { opacity: 0; pointer-events: none; }
+.carga-anillo { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--linea-fuerte); border-top-color: var(--acento); animation: girar 0.9s linear infinite; box-shadow: 0 0 24px -6px var(--acento); }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+#escena { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambiente i, .diagrama path.flujo { animation: none; }
+  .lamina { transition-duration: 1ms; }
+}
+
+/* Solo en el modo demo del navegador: probar la voz local sin la app */
+.demo-voz { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; gap: 8px; }
+.demo-voz button { font: 600 14px/1 "Geist", sans-serif; height: 40px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14);
+  background: linear-gradient(90deg, hsl(220 60% 30%), #0b0d12 22%, #0b0d12 78%, hsl(220 60% 30%)); color: #fff; cursor: pointer;
+  box-shadow: 0 8px 24px -8px hsl(220 100% 56% / 0.5); }
+.demo-voz button:disabled { opacity: 0.5; cursor: progress; }

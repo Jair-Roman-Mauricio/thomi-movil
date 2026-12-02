@@ -1,0 +1,107 @@
+{
+  "id": "bd-nube-01",
+  "curso": "Bases de Datos y Arquitectura en la Nube",
+  "titulo": "Del modelo relacional a la base de datos en la nube",
+  "duracion": "25 min",
+  "slides": [
+    {
+      "id": "portada",
+      "layout": "portada",
+      "kicker": "Módulo 3 · Clase 1",
+      "titulo": "Del modelo relacional a la nube",
+      "subtitulo": "Cómo pasar de una tabla bien diseñada a una base de datos que no se cae un viernes a las 6 p. m.",
+      "notas": "Saluda con energía, preséntate como Jaime Farfán y cuenta el objetivo de la clase: entender el modelo relacional, consultar con SQL, comparar SQL vs NoSQL y ver cómo se despliega una base de datos gestionada en la nube. Una broma ligera para romper el hielo."
+    },
+    {
+      "id": "relacional",
+      "layout": "vinetas",
+      "kicker": "Fundamentos",
+      "titulo": "¿Qué es una base de datos relacional?",
+      "items": [
+        { "id": "tablas", "texto": "Los datos viven en **tablas**: filas y columnas" },
+        { "id": "pk", "texto": "Cada fila se identifica con una **clave primaria**" },
+        { "id": "fk", "texto": "Las relaciones se expresan con **claves foráneas**" },
+        { "id": "acid", "texto": "Transacciones **ACID**: todo o nada, siempre consistente" }
+      ],
+      "notas": "Explica cada viñeta con un ejemplo de la vida universitaria (estudiantes, cursos, matrículas). En ACID usa la analogía de una transferencia bancaria."
+    },
+    {
+      "id": "modelo_er",
+      "layout": "diagrama",
+      "kicker": "Modelado",
+      "titulo": "Modelo entidad–relación",
+      "nodos": [
+        { "id": "estudiante", "titulo": "Estudiante", "detalle": "id (PK)\nnombre\ncorreo", "x": 18, "y": 48 },
+        { "id": "matricula", "titulo": "Matrícula", "detalle": "estudiante_id (FK)\ncurso_id (FK)\nciclo", "x": 50, "y": 48 },
+        { "id": "curso", "titulo": "Curso", "detalle": "id (PK)\ntítulo\ncréditos", "x": 82, "y": 48 }
+      ],
+      "aristas": [
+        { "de": "estudiante", "a": "matricula", "etiqueta": "1 : N" },
+        { "de": "matricula", "a": "curso", "etiqueta": "N : 1" }
+      ],
+      "notas": "Explica que un estudiante lleva muchos cursos y un curso tiene muchos estudiantes: relación muchos a muchos resuelta con la tabla intermedia Matrícula. Señala cada entidad y luego haz zoom en Matrícula."
+    },
+    {
+      "id": "sql",
+      "layout": "codigo",
+      "kicker": "SQL",
+      "titulo": "Consultando las relaciones",
+      "codigo": "SELECT e.nombre, c.titulo\nFROM estudiante e\nJOIN matricula m ON m.estudiante_id = e.id\nJOIN curso c ON c.id = m.curso_id\nWHERE c.creditos >= 4;",
+      "resaltados": [
+        { "id": "select", "lineas": [1] },
+        { "id": "joins", "lineas": [3, 4] },
+        { "id": "where", "lineas": [5] }
+      ],
+      "notas": "Lee la consulta como si fuera una oración. Explica los JOIN como 'unir por la clave' y el WHERE como el filtro. Señala cada parte."
+    },
+    {
+      "id": "sql_vs_nosql",
+      "layout": "tabla",
+      "kicker": "Comparativa",
+      "titulo": "SQL vs NoSQL: ¿cuál uso?",
+      "columnas": ["", "SQL", "NoSQL"],
+      "filas": [
+        { "id": "esquema", "celdas": ["Esquema", "Fijo y estricto", "Flexible, por documento"] },
+        { "id": "escala", "celdas": ["Escalado", "Vertical + réplicas", "Horizontal nativo"] },
+        { "id": "consistencia", "celdas": ["Consistencia", "Fuerte (ACID)", "Eventual o ajustable"] },
+        { "id": "uso", "celdas": ["Ideal para", "Pagos, matrículas, ERP", "Catálogos, logs, chats"] }
+      ],
+      "notas": "Insiste en que no hay una mejor en general: depende del problema. Pon un ejemplo de cada lado."
+    },
+    {
+      "id": "nube",
+      "layout": "diagrama",
+      "kicker": "Arquitectura",
+      "titulo": "Una base de datos gestionada en la nube",
+      "nodos": [
+        { "id": "app", "titulo": "App", "detalle": "web y móvil", "x": 12, "y": 30 },
+        { "id": "api", "titulo": "API", "detalle": "contenedores", "x": 36, "y": 30 },
+        { "id": "primaria", "titulo": "BD primaria", "detalle": "escrituras\nzona A", "x": 62, "y": 30 },
+        { "id": "standby", "titulo": "Standby", "detalle": "failover\nzona B", "x": 88, "y": 30 },
+        { "id": "replica", "titulo": "Réplica", "detalle": "solo lectura", "x": 62, "y": 78 },
+        { "id": "backup", "titulo": "Backups", "detalle": "snapshots\nalmacén objetos", "x": 88, "y": 78 }
+      ],
+      "aristas": [
+        { "de": "app", "a": "api", "flujo": true },
+        { "de": "api", "a": "primaria", "flujo": true },
+        { "de": "primaria", "a": "standby", "etiqueta": "síncrona" },
+        { "de": "primaria", "a": "replica", "etiqueta": "asíncrona" },
+        { "de": "primaria", "a": "backup", "etiqueta": "diario" }
+      ],
+      "notas": "Recorre el camino de una petición. Explica alta disponibilidad (standby en otra zona), réplicas de lectura para escalar y backups automáticos. Menciona servicios reales como Amazon RDS/Aurora, Cloud SQL o Azure SQL como ejemplos."
+    },
+    {
+      "id": "cierre",
+      "layout": "vinetas",
+      "kicker": "Para llevar",
+      "titulo": "Resumen y reto",
+      "items": [
+        { "id": "r1", "texto": "Modela primero: entidades, relaciones y claves" },
+        { "id": "r2", "texto": "Elige SQL o NoSQL según **el problema**, no la moda" },
+        { "id": "r3", "texto": "En la nube: **alta disponibilidad**, réplicas y backups" },
+        { "id": "reto", "texto": "Reto: diseña el modelo ER de una biblioteca universitaria" }
+      ],
+      "notas": "Resume en tres ideas, deja el reto y despídete con calidez y una broma corta. Invita a preguntar."
+    }
+  ]
+}
