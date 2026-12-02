@@ -275,17 +275,25 @@ class LessonDirector {
         continue;
       }
       final (text, job) = item as (String, Future<Utterance>);
-      Utterance u;
-      try {
-        u = await job;
-      } on VoiceUnavailable catch (e) {
-        if (voice is DeviceVoice) rethrow;
-        notice.value = '${e.message} Cambio a la voz del dispositivo.';
-        await voice.dispose();
-        voice = DeviceVoice();
-        voiceLabel.value = voice.label;
-        chain = Future.value();
-        u = await voice.prepare(text);
+      // Un fallo momentáneo del servidor de voz (reinicio, CPU saturada) no debe cambiarle la voz
+      // al profesor: se reintenta y, si sigue fallando, la frase se muestra en subtítulo.
+      Utterance? u;
+      for (var attempt = 0; attempt < 3 && gen == _gen; attempt++) {
+        try {
+          u = await (attempt == 0 ? job : voice.prepare(text));
+          break;
+        } on VoiceUnavailable {
+          await Future.delayed(Duration(milliseconds: 800 * (attempt + 1)));
+        }
+      }
+      if (gen != _gen) break;
+      if (u == null) {
+        notice.value = 'El servidor de voz no responde; sigo con subtítulos mientras se recupera.';
+        state.value = ClassState.talking;
+        caption.value = text;
+        await Future.delayed(Duration(milliseconds: 380 * text.split(' ').length));
+        _spoken.write('$text ');
+        continue;
       }
       if (gen != _gen) break;
       await _say(text, u);

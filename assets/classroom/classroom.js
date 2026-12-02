@@ -330,6 +330,32 @@ class Profesor {
     this._playStateClip();
   }
 
+  /// Avanza exactamente lo que retrocede el pie apoyado: el cuerpo no puede patinar aunque baje
+  /// la velocidad de cuadros (emulador cargado) o cambie el ritmo del paso.
+  _stepFromFeet(dt) {
+    const w = this.walk;
+    const fl = this.root.worldToLocal(this.bones.foot_L.getWorldPosition(_v1));
+    const fr = this.root.worldToLocal(this.bones.foot_R.getWorldPosition(_v2));
+    const planted = fl.y < fr.y ? 'L' : 'R';
+    const z = planted === 'L' ? fl.z : fr.z;
+    if (w.planted === planted && w.footZ !== undefined && dt > 0) {
+      // El frente del modelo es +Z: el pie apoyado retrocede (z baja) mientras el cuerpo avanza.
+      // La velocidad se promedia para que el avance sea continuo y no a impulsos en el cambio de pie.
+      const v = THREE.MathUtils.clamp((w.footZ - z) / dt, 0, 2);
+      w.speed = damp(w.speed ?? v, v, 3, dt);
+    }
+    this.root.position.x += w.dir * (w.speed ?? 0) * w.aligned * dt;
+    w.planted = planted;
+    w.footZ = z;
+    if (Math.sign(w.x - this.root.position.x) !== w.dir) {
+      this.root.position.x = w.x;
+      this.walk = null;
+      this.facingTarget = 0;
+      this._playStateClip();
+      w.done && setTimeout(w.done, 250);
+    }
+  }
+
   glance(worldTarget, ms = 1400) {
     this.look.target.copy(worldTarget);
     this.look.glanceUntil = performance.now() + ms;
@@ -348,16 +374,11 @@ class Profesor {
       const aligned = THREE.MathUtils.clamp(1 - Math.abs(off) / 0.7, 0, 1);
       // Arranca y frena suave en el último medio metro
       const ease = Math.min(1, 0.35 + Math.abs(this.walk.x - p.x) / 0.5);
-      p.x += dir * WALK_SPEED * dt * aligned * ease;
-      this.actions.walk.timeScale = (WALK_SPEED / STRIDE_SPEED) * Math.max(0.4, aligned * ease);
-      if (Math.sign(this.walk.x - p.x) !== dir) {
-        p.x = this.walk.x;
-        const done = this.walk.done;
-        this.walk = null;
-        this.facingTarget = 0;
-        this._playStateClip();
-        done && setTimeout(done, 250);
-      }
+      this.walk.aligned = aligned;
+      this.walk.dir = dir;
+      this.actions.walk.timeScale = (WALK_SPEED / STRIDE_SPEED) * Math.max(0.45, aligned * ease);
+      // Mientras camina, la animación de caminar siempre es la activa
+      if (this.current !== this.actions.walk && !this.gestureAction) this.play('walk', 0.25);
     } else if (this.state === 'talking' && !this.gestureAction && !this.aim.side && performance.now() > this.talkSwitchAt) {
       this._playStateClip();
     }
@@ -367,6 +388,7 @@ class Profesor {
 
     this.mixer.update(dt);
     this.model.updateMatrixWorld(true);
+    if (this.walk) this._stepFromFeet(dt);
 
     // Brazo que señala: IK de dos huesos (brazo recto hacia el objetivo)
     this.aim.w = damp(this.aim.w, this.aim.wTarget, 7, dt);
@@ -578,12 +600,6 @@ function standBeside(el) {
 }
 
 // ------------------------------------------------------------------ haz de luz al señalar
-const beamGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-const beamMat = new THREE.LineBasicMaterial({ color: ACCENT, transparent: true, opacity: 0 });
-const beam = new THREE.Line(beamGeo, beamMat);
-scene.add(beam);
-const dot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 16), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0 }));
-scene.add(dot);
 
 // ------------------------------------------------------------------ órdenes
 let profesor = null;
@@ -684,18 +700,6 @@ function frame() {
   }
   if (profesor) {
     profesor.update(dt, t);
-    // Haz de luz desde la mano que señala
-    const on = profesor.aim.side && profesor.aim.w > 0.6;
-    beamMat.opacity = damp(beamMat.opacity, on ? 0.55 : 0, 8, dt);
-    dot.material.opacity = beamMat.opacity * 1.4;
-    if (profesor.aim.side) {
-      const hand = profesor.bones[`hand_${profesor.aim.side}`].getWorldPosition(new THREE.Vector3());
-      const p = beamGeo.attributes.position;
-      p.setXYZ(0, hand.x, hand.y, hand.z);
-      p.setXYZ(1, profesor.aim.target.x, profesor.aim.target.y, profesor.aim.target.z);
-      p.needsUpdate = true;
-      dot.position.copy(profesor.aim.target);
-    }
   }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

@@ -149,7 +149,7 @@ class KokoroVoice extends Voice with _BytesPlayer {
               'lang_code': 'e',
             }),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 45));
     } catch (e) {
       throw VoiceUnavailable('No se pudo conectar al servidor de voz en $baseUrl. ¿Está corriendo el contenedor Docker?');
     }

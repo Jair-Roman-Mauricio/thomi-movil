@@ -613,7 +613,14 @@ def walk_pose(phase):
 
 
 WALK_T = 1.1
-make_action("walk", [(WALK_T * i / 8, walk_pose(i / 8), (0, 0, -0.018 * abs(math.sin(i / 8 * 2 * math.pi)))) for i in range(9)])
+# El ciclo empieza a mitad de zancada: si sus extremos fueran los primeros/últimos keyframes, el
+# suavizado de Blender los frenaría a velocidad cero y la caminata daría un tirón en cada paso.
+# Se agregan dos keyframes de más a cada lado y se exporta solo el ciclo exacto.
+walk = make_action("walk", [(WALK_T * i / 8, walk_pose(i / 8), (0, 0, -0.018 * abs(math.sin(i / 8 * 2 * math.pi)))) for i in range(-2, 11)])
+walk.use_frame_range = True
+walk.frame_start = 1
+walk.frame_end = 1 + round(WALK_T * FPS)
+walk.use_cyclic = True
 
 # ---- point: brazo extendido (el motor 3D lo apunta al elemento de la diapositiva)
 # Brazo recto: el antebrazo (en reposo flexionado al frente) gira +60° para alinearse.
