@@ -6,8 +6,8 @@ abstract final class Env {
   static const elevenLabsKey = String.fromEnvironment('ELEVENLABS_API_KEY');
   static const elevenLabsVoiceId = String.fromEnvironment('ELEVENLABS_VOICE_ID');
 
-  /// kokoro (contenedor Docker local) | elevenlabs | device
-  static const voiceEngine = String.fromEnvironment('VOICE_ENGINE', defaultValue: 'kokoro');
+  /// piper (contenedor Docker, ligero) | kokoro (Docker, más lento) | elevenlabs | device
+  static const voiceEngine = String.fromEnvironment('VOICE_ENGINE', defaultValue: 'piper');
   static const kokoroVoice = String.fromEnvironment('KOKORO_VOICE', defaultValue: 'em_alex');
   static const _kokoroUrl = String.fromEnvironment('KOKORO_URL');
 
@@ -16,6 +16,13 @@ abstract final class Env {
   static String get kokoroUrl {
     if (_kokoroUrl.isNotEmpty) return _kokoroUrl;
     return Platform.isAndroid ? 'http://10.0.2.2:8880' : 'http://127.0.0.1:8880';
+  }
+
+  /// Piper (contenedor Docker `thomy-piper`): la voz ligera del profesor.
+  static const _piperUrl = String.fromEnvironment('PIPER_URL');
+  static String get piperUrl {
+    if (_piperUrl.isNotEmpty) return _piperUrl;
+    return Platform.isAndroid ? 'http://10.0.2.2:5050' : 'http://127.0.0.1:5050';
   }
 
   /// Whisper (contenedor Docker `thomy-stt`): transcribe lo que dice el estudiante.

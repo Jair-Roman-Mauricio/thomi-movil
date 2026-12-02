@@ -175,6 +175,88 @@ class KokoroVoice extends Voice with _BytesPlayer {
   }
 }
 
+/// Voz ligera de la demo: Piper en un contenedor Docker (ver tts-server/piper). Sintetiza una frase
+/// en ~0,5 s en CPU. No entrega tiempos por palabra: se reparten según la duración del audio.
+class PiperVoice extends Voice with _BytesPlayer {
+  PiperVoice({String? baseUrl}) : baseUrl = baseUrl ?? Env.piperUrl;
+  final String baseUrl;
+  final _client = http.Client();
+
+  @override
+  String get label => 'Piper · es_MX-ald (Docker)';
+
+  static Future<bool> isReachable([String? url]) async {
+    try {
+      final r = await http.get(Uri.parse('${url ?? Env.piperUrl}/voices')).timeout(const Duration(seconds: 3));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<Utterance> prepare(String text) async {
+    final http.Response r;
+    try {
+      r = await _client
+          .post(
+            Uri.parse('$baseUrl/'),
+            headers: {'Content-Type': 'application/json'},
+            // length_scale < 1 habla un poco más rápido; noise_w da algo de variación natural
+            body: jsonEncode({'text': text, 'length_scale': 0.95, 'noise_w_scale': 0.7}),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw VoiceUnavailable('No se pudo conectar al servidor de voz en $baseUrl. ¿Está corriendo el contenedor Docker?');
+    }
+    if (r.statusCode != 200) throw VoiceUnavailable('Servidor de voz respondió ${r.statusCode}');
+    final wav = r.bodyBytes;
+    return Utterance(text, audio: wav, timeline: MouthTimeline.fromWords(_estimateWords(text, _wavSeconds(wav))));
+  }
+
+  /// Duración de un WAV PCM a partir de su cabecera.
+  static double _wavSeconds(Uint8List wav) {
+    final h = ByteData.sublistView(wav);
+    if (wav.length < 44) return 0;
+    final byteRate = h.getUint32(28, Endian.little);
+    return byteRate == 0 ? 0 : (wav.length - 44) / byteRate;
+  }
+
+  /// Reparte la duración entre las palabras según su largo (las pausas de puntuación pesan más).
+  static List<({String word, double start, double end})> _estimateWords(String text, double seconds) {
+    final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty || seconds <= 0) return const [];
+    const lead = 0.08, tail = 0.15; // silencio al inicio y al final del audio
+    double weight(String w) => w.length + 1.0 + (RegExp(r'[,;:]$').hasMatch(w) ? 3 : RegExp(r'[.!?…]$').hasMatch(w) ? 5 : 0);
+    final total = words.fold<double>(0, (a, w) => a + weight(w));
+    final span = (seconds - lead - tail).clamp(0.1, seconds);
+    var t = lead;
+    return [
+      for (final w in words)
+        () {
+          final d = span * weight(w) / total;
+          final speak = d * (w.length + 1) / weight(w); // la pausa posterior no mueve la boca
+          final item = (word: w, start: t, end: t + speak);
+          t += d;
+          return item;
+        }(),
+    ];
+  }
+
+  @override
+  Future<void> play(Utterance u, {required void Function(MouthTimeline?) onStart, void Function(String, int)? onWord}) =>
+      playBytes(u.audio!, 'audio/wav', () => onStart(u.timeline));
+
+  @override
+  Future<void> stop() => stopBytes();
+
+  @override
+  Future<void> dispose() async {
+    _client.close();
+    await player.dispose();
+  }
+}
+
 /// Voz de ElevenLabs (para la voz clonada del profesor). Usa el endpoint con marcas de tiempo
 /// por carácter, que da el lip-sync más preciso.
 class ElevenLabsVoice extends Voice with _BytesPlayer {
@@ -293,6 +375,8 @@ Future<Voice> pickVoice() async {
   if (Env.voiceEngine == 'elevenlabs' && Env.hasElevenLabs && Env.elevenLabsVoiceId.isNotEmpty) {
     return ElevenLabsVoice(voiceId: Env.elevenLabsVoiceId);
   }
+  if (Env.voiceEngine == 'kokoro' && await KokoroVoice.isReachable()) return KokoroVoice();
+  if (Env.voiceEngine != 'device' && await PiperVoice.isReachable()) return PiperVoice();
   if (Env.voiceEngine != 'device' && await KokoroVoice.isReachable()) return KokoroVoice();
   return DeviceVoice();
 }

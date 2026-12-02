@@ -1,7 +1,19 @@
-# Servidores de la demo: voz del profesor (Kokoro TTS) y oído (Whisper, transcribe al estudiante).
+# Servidores de la demo: voz del profesor (Piper) y oído (Whisper, transcribe al estudiante).
 # La voz se reemplazará por la voz clonada de ElevenLabs cuando esté la grabación del profesor.
 services:
+  # Voz ligera: ~0,5 s por frase y ~300 MB, sin saturar la CPU
+  piper:
+    build: ./piper
+    image: thomy-piper
+    container_name: thomy-piper
+    cpus: "2"
+    ports:
+      - "5050:5000"   # el 5000 lo ocupa AirPlay en macOS
+    restart: unless-stopped
+
+  # Voz alternativa más natural pero ~15 veces más lenta en CPU: docker compose --profile kokoro up -d
   tts:
+    profiles: ["kokoro"]
     image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
     container_name: thomy-tts
     # Sin límite, Kokoro usa todos los núcleos en cada frase y deja la PC sin aire para el emulador

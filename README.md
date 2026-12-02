@@ -14,14 +14,15 @@ Demo: **Jaime Farfán** (bases de datos, arquitectura y nube), clase "Del modelo
 
 ```bash
 docker compose -f tts-server/docker-compose.yml up -d
-curl http://127.0.0.1:8880/health   # voz (Kokoro)
+curl http://127.0.0.1:5050/voices   # voz (Piper)
 curl -o /dev/null -w "%{http_code}\n" http://127.0.0.1:9000/docs   # oído (Whisper): 200
 ```
 
-- `thomy-tts` (puerto 8880): la voz del profesor.
+- `thomy-piper` (puerto 5050): la voz del profesor. Piper con la voz masculina `es_MX-ald`: ~0,5 s por frase y ~300 MB en CPU.
+- `thomy-tts` (puerto 8880, opcional): Kokoro, más natural pero ~15 veces más lento en CPU. Se activa con `docker compose --profile kokoro up -d` y `"VOICE_ENGINE": "kokoro"`.
 - `thomy-stt` (puerto 9000): Whisper `small`, transcribe lo que dice el estudiante. La primera vez descarga el modelo (~500 MB).
 
-Es Kokoro TTS en CPU, con voz masculina en español (`em_alex`) y marcas de tiempo por palabra para mover la boca. El emulador de Android llega al contenedor en `http://10.0.2.2:8880`; macOS e iOS Simulator en `http://127.0.0.1:8880`. Para un teléfono físico, pon la IP de tu PC en `KOKORO_URL` y `STT_URL`.
+Piper no da tiempos por palabra: la boca se sincroniza repartiendo la duración del audio entre las palabras. El emulador de Android llega a los contenedores en `http://10.0.2.2:<puerto>`; macOS e iOS Simulator en `http://127.0.0.1:<puerto>`. Para un teléfono físico, pon la IP de tu PC en `PIPER_URL` y `STT_URL`.
 
 ### Micrófono en el emulador de Android
 
@@ -42,8 +43,9 @@ cp env.example.json env.json   # y completa las claves
 | Variable | Uso |
 |---|---|
 | `DEEPSEEK_API_KEY` | Cerebro del profesor (streaming) |
-| `VOICE_ENGINE` | `kokoro` (Docker), `elevenlabs` o `device` |
-| `KOKORO_URL` / `KOKORO_VOICE` | Opcional: otro host o voz |
+| `VOICE_ENGINE` | `piper` (Docker, por defecto), `kokoro` (Docker), `elevenlabs` o `device` |
+| `PIPER_URL` | Opcional: otro host para Piper |
+| `KOKORO_URL` / `KOKORO_VOICE` | Opcional: otro host o voz de Kokoro |
 | `ELEVENLABS_API_KEY` / `ELEVENLABS_VOICE_ID` | Voz clonada y transcripción (Scribe). La clave necesita los permisos Text to Speech, Speech to Text y Voices Read |
 
 `env.json` está en `.gitignore`. Las claves que se compilan en la app se pueden extraer del binario: para producción deben pasar por un backend propio.
