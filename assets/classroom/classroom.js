@@ -135,6 +135,7 @@ function projectorBase() {
 
 // ------------------------------------------------------------------ utilidades de huesos
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _aimS = new THREE.Vector3(), _aimT = new THREE.Vector3();
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 const IDENTITY = new THREE.Quaternion();
 
@@ -320,6 +321,29 @@ class Profesor {
     this.play(side === 'R' ? 'point_R' : 'point_L', 0.4);
   }
 
+  /**
+   * Hacia dónde estirar el brazo. El objetivo está en la pared de la proyección, detrás del profesor:
+   * apuntar ahí directo hace que el brazo se vaya hacia atrás y se vea doblado, o que la mano
+   * caiga encima del elemento cuando está cerca. Se apunta en el plano del cuerpo (de costado) y,
+   * si el brazo estirado alcanzaría el elemento, se inclina hacia la cámara para que la mano
+   * quede justo antes del borde, con el brazo recto.
+   */
+  _reachTarget(side) {
+    const b = (n) => this.bones[`${n}_${side}`];
+    const S = b('upperarm').getWorldPosition(_aimS);
+    if (!this.armLen) this.armLen = {};
+    if (!this.armLen[side]) {
+      const p = (n) => b(n).getWorldPosition(new THREE.Vector3());
+      this.armLen[side] = p('upperarm').distanceTo(p('forearm')) + p('forearm').distanceTo(p('hand')) + p('hand').distanceTo(p('middle_03'));
+    }
+    const T = _aimT.copy(this.aim.target);
+    T.z = S.z;
+    const d = Math.hypot(T.x - S.x, T.y - S.y);
+    const want = this.armLen[side] / 0.9; // la mano se queda al 90 % del camino al borde
+    if (d < want) T.z += Math.sign(camera.position.z - S.z) * Math.sqrt(want * want - d * d);
+    return T;
+  }
+
   releaseAim() {
     if (!this.aim.side) return;
     this.aim.wTarget = 0;
@@ -395,15 +419,16 @@ class Profesor {
     if (this.aim.side && this.aim.w > 0.01) {
       const s = this.aim.side;
       const b = (n) => this.bones[`${n}_${s}`];
-      aimBone(b('upperarm'), b('forearm'), this.aim.target, this.aim.w);
-      aimBone(b('forearm'), b('hand'), this.aim.target, this.aim.w);
+      const T = this._reachTarget(s);
+      aimBone(b('upperarm'), b('forearm'), T, this.aim.w);
+      aimBone(b('forearm'), b('hand'), T, this.aim.w);
       // Muñeca recta: la mano sigue la línea del antebrazo (sin esto cae doblada)
-      aimBone(b('hand'), b('middle_01'), this.aim.target, this.aim.w, 1.2);
+      aimBone(b('hand'), b('middle_01'), T, this.aim.w, 1.2);
       // Señala con la mano abierta y los dedos juntos, como un profesor frente a la proyección.
       // Los dedos del modelo están casi fundidos: doblarlos en puño los deforma en una garra.
       for (const f of ['index', 'middle', 'ring', 'pinky']) {
-        aimBone(b(`${f}_01`), b(`${f}_02`), this.aim.target, this.aim.w);
-        aimBone(b(`${f}_02`), b(`${f}_03`), this.aim.target, this.aim.w);
+        aimBone(b(`${f}_01`), b(`${f}_02`), T, this.aim.w);
+        aimBone(b(`${f}_02`), b(`${f}_03`), T, this.aim.w);
       }
     } else if (this.aim.releasing && this.aim.w <= 0.01) {
       this.aim.side = null;
@@ -570,6 +595,15 @@ function elementWorld(el) {
   return screenToWorld(r.left + r.width / 2, r.top + r.height / 2, planeWall);
 }
 
+// Punto del borde del elemento que da hacia el profesor: apunta ahí, no al centro, para que
+// la mano no se meta sobre el contenido.
+function elementEdgeWorld(el, profX) {
+  const r = el.getBoundingClientRect();
+  const center = screenToWorld(r.left + r.width / 2, r.top + r.height / 2, planeWall);
+  const px = center.x < profX ? r.right : r.left;
+  return screenToWorld(px, r.top + r.height / 2, planeWall);
+}
+
 function stageX(px) { return screenToWorld(px, window.innerHeight * 0.8, planeStage).x; }
 
 // Puntos de parada del profesor: a la derecha de la proyección (casa) o junto a un elemento
@@ -585,14 +619,21 @@ function standBeside(el) {
   const half = W * 0.055; // medio ancho del cuerpo en pantalla
   const others = [...lamina.querySelectorAll('[data-el]')].filter((o) => o !== el).map((o) => o.getBoundingClientRect());
   const curX = profesor.root.position.x;
+  // Distancia que necesita para señalar con el brazo recto sin que la mano llegue encima del
+  // elemento: largo del brazo (con margen) más el hombro, que está a ~0,2 m del centro del cuerpo.
+  const arm = profesor.armLen ? Math.max(...Object.values(profesor.armLen)) : 0.75;
+  const reach = arm / 0.9 + 0.2;
   const candidates = [
-    r.left - half * 1.3, r.right + half * 1.3, lr.left + half * 0.6,
-    (r.left + r.right) / 2, lr.right + (W - lr.right) * 0.5,
+    ...[1.6, 2.6, 3.4].flatMap((k) => [r.left - half * k, r.right + half * k]),
+    lr.left + half * 0.6, (r.left + r.right) / 2, lr.right + (W - lr.right) * 0.5,
   ].map((px) => Math.min(Math.max(px, half), W - half));
   let best = null;
   for (const px of candidates) {
     const covers = (a) => px + half > a.left && px - half < a.right;
-    const score = (covers(r) ? 6 : 0) + others.filter(covers).length * 4
+    // Si el borde del elemento queda al alcance de la mano, el brazo tendría que doblarse o taparlo
+    const edge = px < r.left ? r.left : px > r.right ? r.right : null;
+    const short = edge === null ? 0 : Math.max(0, reach - Math.abs(stageX(px) - stageX(edge)));
+    const score = (covers(r) ? 6 : 0) + others.filter(covers).length * 4 + short * 10
       + Math.abs(px - (r.left + r.right) / 2) / W * 3 + Math.abs(stageX(px) - curX) * 0.4;
     if (!best || score < best.score) best = { px, score };
   }
@@ -622,7 +663,7 @@ const ops = {
     clearPointer();
     lamina.querySelectorAll(`[data-el="${CSS.escape(id)}"]`).forEach((e) => e.classList.add('senalado'));
     const go = () => {
-      const target = elementWorld(el);
+      const target = elementEdgeWorld(el, profesor.root.position.x);
       const side = target.x < profesor.root.position.x ? 'R' : 'L';
       profesor.pointAt(target, side);
       pointTimer = setTimeout(() => { profesor.releaseAim(); }, hold);

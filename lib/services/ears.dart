@@ -82,7 +82,7 @@ class VoiceActivityDetector {
 enum EarEvent { speechStart, speechEnd }
 
 /// Micrófono abierto con supresión de ruido, cancelación de eco y control de ganancia del sistema
-/// (Android: fuente VOICE_COMMUNICATION; iOS/macOS: voice processing de AVAudioEngine).
+/// (Android: fuente VOICE_RECOGNITION; iOS/macOS: voice processing de AVAudioEngine).
 class MicMonitor {
   final _rec = AudioRecorder();
   final vad = VoiceActivityDetector();
@@ -135,12 +135,15 @@ class MicMonitor {
       sampleRate: 16000,
       numChannels: 1,
       noiseSuppress: true,
-      echoCancel: true,
+      // Sin cancelación de eco: el profesor se calla mientras el estudiante mantiene presionado el botón
+      echoCancel: false,
       autoGain: true,
       streamBufferSize: 640, // 20 ms
       // Sin esto Android pausa la grabación cuando el profesor empieza a hablar (pierde el foco de audio)
       audioInterruption: AudioInterruptionMode.none,
-      androidConfig: AndroidRecordConfig(audioSource: AndroidAudioSource.voiceCommunication, speakerphone: true),
+      // voiceRecognition, no voiceCommunication: esta última pone Android en modo llamada y la voz
+      // del profesor sale por el canal de llamada, con menos calidad e interferencias
+      androidConfig: AndroidRecordConfig(audioSource: AndroidAudioSource.voiceRecognition),
       iosConfig: IosRecordConfig(categoryOptions: [
         IosAudioCategoryOption.defaultToSpeaker,
         IosAudioCategoryOption.allowBluetooth,
