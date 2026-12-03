@@ -96,7 +96,9 @@ class LessonDirector {
     state.value = ClassState.listening;
     heard.value = '';
     send({'op': 'state', 'value': 'listening'});
-    // Transcripción en vivo de lo que va diciendo
+    // Transcripción en vivo de lo que va diciendo. Solo con Whisper (local): con Scribe cada
+    // vistazo reenviaría todo el audio y se cobraría varias veces.
+    if (!ears.whisper) return;
     var busy = false;
     _livePartial = Timer.periodic(const Duration(milliseconds: 2000), (_) async {
       final pcm = ears.mic.manualCapture;
