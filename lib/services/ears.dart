@@ -164,7 +164,8 @@ class MicMonitor {
   void _onFrame(Uint8List frame) {
     final samples = frame.buffer.asInt16List(frame.offsetInBytes, frame.lengthInBytes ~/ 2);
     _deadFrames = samples.every((v) => v == 0) ? _deadFrames + 1 : 0;
-    if (_deadFrames > 150) {
+    // Nunca mientras el estudiante mantiene presionado el botón: cortaría su pregunta
+    if (_deadFrames > 150 && _manual == null) {
       _deadFrames = 0;
       unawaited(_revive());
     }
